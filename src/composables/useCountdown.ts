@@ -1,0 +1,1 @@
+import{onBeforeUnmount,ref}from'vue';export function useCountdown(seconds=60){const remaining=ref(0);let timer:number|undefined;function start(){remaining.value=seconds;window.clearInterval(timer);timer=window.setInterval(()=>{remaining.value--;if(remaining.value<=0)window.clearInterval(timer)},1000)}onBeforeUnmount(()=>window.clearInterval(timer));return{remaining,start}}

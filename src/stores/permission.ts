@@ -1,0 +1,2 @@
+import{ref}from'vue';import{defineStore}from'pinia';import{menuApi}from'@/api/system/menu';import type{MenuItem}from'@/types/api';import{installDynamicRoutes,removeDynamicRoutes}from'@/router/dynamicRoutes'
+export const usePermissionStore=defineStore('permission',()=>{const menus=ref<MenuItem[]>([]);const loaded=ref(false);async function loadMenus(){menus.value=await menuApi.current();installDynamicRoutes(menus.value);loaded.value=true}function reset(){menus.value=[];loaded.value=false;removeDynamicRoutes()}return{menus,loaded,loadMenus,reset}})

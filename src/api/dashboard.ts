@@ -1,0 +1,2 @@
+import request from './request';export interface DashboardData{siteCount:number;userCount:number;roleCount:number;deviceCount:number;onlineCount:number;offlineCount:number;disabledCount:number;alarmCount:number;typeDistribution:Record<string,number>;siteDistribution:Record<string,number>;statusDistribution:Record<string,number>;recentDevices:Array<Record<string,string|number>>;recentUsers:Array<Record<string,string|number>>;degradedServices:string[]}
+export const dashboardApi={overview:()=>request.get<never,DashboardData>('/api/dashboard/overview')}

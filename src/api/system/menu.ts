@@ -1,0 +1,2 @@
+import request from '../request';import type{MenuItem}from '@/types/api'
+export const menuApi={tree:()=>request.get<never,MenuItem[]>('/api/system/menus'),current:()=>request.get<never,MenuItem[]>('/api/system/menus/current'),create:(data:unknown)=>request.post<never,MenuItem>('/api/system/menus',data),update:(id:number,data:unknown)=>request.put<never,MenuItem>(`/api/system/menus/${id}`,data),remove:(id:number)=>request.delete(`/api/system/menus/${id}`)}

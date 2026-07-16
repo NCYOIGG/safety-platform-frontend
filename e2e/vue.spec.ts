@@ -1,8 +1,6 @@
 import { test, expect } from '@playwright/test'
-
-// See here how to get started:
-// https://playwright.dev/docs/intro
-test('visits the app root url', async ({ page }) => {
-  await page.goto('/')
-  await expect(page.locator('h1')).toHaveText('You did it!')
+test('显示平台登录页', async ({ page }) => {
+  await page.goto('/login')
+  await expect(page.getByText('建筑安全智能监控平台').first()).toBeVisible()
+  await expect(page.getByRole('button', { name: '登录' })).toBeVisible()
 })

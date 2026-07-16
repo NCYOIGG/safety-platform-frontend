@@ -1,0 +1,1 @@
+<template><div class="error"><strong>404</strong><h1>页面不存在</h1><p>您访问的地址不存在或已被移除。</p><el-button type="primary" @click="$router.push('/dashboard')">返回综合首页</el-button></div></template><style scoped>.error{text-align:center;padding:120px}.error strong{font-size:72px;color:var(--color-primary)}.error h1{font-size:24px}.error p{color:var(--color-text-secondary)}</style>
