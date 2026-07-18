@@ -11,6 +11,9 @@ const components: Record<string, () => Promise<unknown>> = {
   'resource/devices/index': () => import('@/views/resource/DeviceManagementView.vue'),
   'video/cameras/index': () => import('@/views/video/cameras/index.vue'),
   'video/monitor/index': () => import('@/views/video/monitor/index.vue'),
+  'environment/monitoring/index': () => import('@/views/environment/EnvironmentMonitoringView.vue'),
+  'environment/alerts/index': () => import('@/views/environment/EnvironmentAlertView.vue'),
+  'environment/sprinklers/index': () => import('@/views/environment/EnvironmentSprinklerView.vue'),
 }
 
 const installed: string[] = []
