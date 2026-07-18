@@ -1,6 +1,48 @@
-import type{RouteRecordRaw}from'vue-router';import router from'./index';import type{MenuItem}from'@/types/api'
-const components:Record<string,()=>Promise<unknown>>={'system/users/index':()=>import('@/views/system/UserManagementView.vue'),'system/roles/index':()=>import('@/views/system/RoleManagementView.vue'),'system/menus/index':()=>import('@/views/system/MenuManagementView.vue'),'resource/sites/index':()=>import('@/views/resource/SiteManagementView.vue'),'resource/device-types/index':()=>import('@/views/resource/DeviceTypeManagementView.vue'),'resource/devices/index':()=>import('@/views/resource/DeviceManagementView.vue')}
-const installed:string[]=[]
-function visit(items:MenuItem[]){for(const menu of items){if(menu.menuType==='MENU'&&menu.componentPath&&menu.routeName&&!['Dashboard','Profile'].includes(menu.routeName)){const component=components[menu.componentPath];if(component){const route:RouteRecordRaw={path:(menu.routePath||'').replace(/^\//,''),name:menu.routeName,component,meta:{title:menu.menuName,permission:menu.permissionCode}};router.addRoute('Root',route);installed.push(menu.routeName)}}visit(menu.children||[])}}
-export function installDynamicRoutes(menus:MenuItem[]){if(!installed.length)visit(menus)}
-export function removeDynamicRoutes(){for(const name of installed.splice(0))router.removeRoute(name)}
+import type { RouteRecordRaw } from 'vue-router'
+import router from './index'
+import type { MenuItem } from '@/types/api'
+
+const components: Record<string, () => Promise<unknown>> = {
+  'system/users/index': () => import('@/views/system/UserManagementView.vue'),
+  'system/roles/index': () => import('@/views/system/RoleManagementView.vue'),
+  'system/menus/index': () => import('@/views/system/MenuManagementView.vue'),
+  'resource/sites/index': () => import('@/views/resource/SiteManagementView.vue'),
+  'resource/device-types/index': () => import('@/views/resource/DeviceTypeManagementView.vue'),
+  'resource/devices/index': () => import('@/views/resource/DeviceManagementView.vue'),
+  'video/cameras/index': () => import('@/views/video/cameras/index.vue'),
+  'video/monitor/index': () => import('@/views/video/monitor/index.vue'),
+}
+
+const installed: string[] = []
+
+function visit(items: MenuItem[]) {
+  for (const menu of items) {
+    if (
+      menu.menuType === 'MENU' &&
+      menu.componentPath &&
+      menu.routeName &&
+      !['Dashboard', 'Profile'].includes(menu.routeName)
+    ) {
+      const component = components[menu.componentPath]
+      if (component) {
+        const route: RouteRecordRaw = {
+          path: (menu.routePath || '').replace(/^\//, ''),
+          name: menu.routeName,
+          component,
+          meta: { title: menu.menuName, permission: menu.permissionCode },
+        }
+        router.addRoute('Root', route)
+        installed.push(menu.routeName)
+      }
+    }
+    visit(menu.children || [])
+  }
+}
+
+export function installDynamicRoutes(menus: MenuItem[]) {
+  if (!installed.length) visit(menus)
+}
+
+export function removeDynamicRoutes() {
+  for (const name of installed.splice(0)) router.removeRoute(name)
+}

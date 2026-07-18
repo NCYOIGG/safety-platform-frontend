@@ -1,1 +1,1 @@
-*{box-sizing:border-box}html,body,#app{width:100%;min-width:1180px;height:100%;margin:0}body{font-family:Inter,'思源黑体','PingFang SC','Microsoft YaHei',sans-serif;color:var(--color-text-primary);background:var(--color-background)}button,input,textarea,select{font:inherit}
+*{box-sizing:border-box}html,body,#app{width:100%;height:100%;margin:0}body{font-family:Inter,'思源黑体','PingFang SC','Microsoft YaHei',sans-serif;color:var(--color-text-primary);background:var(--color-background)}button,input,textarea,select{font:inherit}
