@@ -3,8 +3,9 @@ import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import Hls, { Events, type ErrorData } from 'hls.js'
 import { RefreshCw, VideoOff } from 'lucide-vue-next'
 
-type PlayerState = 'idle' | 'loading' | 'ready' | 'playing' | 'error'
+type PlayerState = 'idle' | 'loading' | 'ready' | 'playing' | 'reconnecting' | 'error'
 const LOAD_TIMEOUT_MS = 10_000
+const RECONNECT_DELAYS_MS = [1_000, 2_000, 5_000, 10_000, 30_000] as const
 
 const props = withDefaults(defineProps<{ src?: string; muted?: boolean }>(), {
   src: '',
@@ -15,15 +16,23 @@ const emit = defineEmits<{ 'state-change': [state: PlayerState] }>()
 const video = ref<HTMLVideoElement>()
 const state = ref<PlayerState>('idle')
 const errorMessage = ref('')
+const reconnectAttempt = ref(0)
 let hls: Hls | null = null
 let attemptId = 0
 let loadTimeout: ReturnType<typeof setTimeout> | undefined
+let reconnectTimeout: ReturnType<typeof setTimeout> | undefined
 const removeListeners: Array<() => void> = []
 
 function clearLoadTimeout() {
   if (loadTimeout === undefined) return
   clearTimeout(loadTimeout)
   loadTimeout = undefined
+}
+
+function clearReconnectTimeout() {
+  if (reconnectTimeout === undefined) return
+  clearTimeout(reconnectTimeout)
+  reconnectTimeout = undefined
 }
 
 function setState(nextState: PlayerState, message = '') {
@@ -45,6 +54,7 @@ function listen<K extends keyof HTMLMediaElementEventMap>(
 function teardown() {
   attemptId += 1
   clearLoadTimeout()
+  clearReconnectTimeout()
   for (const remove of removeListeners.splice(0)) remove()
   hls?.destroy()
   hls = null
@@ -57,14 +67,37 @@ function teardown() {
   }
 }
 
-function playWhenAllowed(element: HTMLVideoElement) {
+function playWhenAllowed(element: HTMLVideoElement, currentAttempt: number) {
   void element.play().catch(() => {
-    if (state.value !== 'error') setState('ready')
+    if (currentAttempt === attemptId && state.value !== 'error') setState('ready')
   })
+}
+
+function scheduleReconnect(message: string) {
+  teardown()
+  const delay = RECONNECT_DELAYS_MS[reconnectAttempt.value]
+  if (delay === undefined) {
+    setState('error', `${message}，已达到自动重连上限`)
+    return
+  }
+
+  reconnectAttempt.value += 1
+  const scheduledAttempt = attemptId
+  const delaySeconds = delay / 1_000
+  setState(
+    'reconnecting',
+    `${message}，${delaySeconds} 秒后自动重连（${reconnectAttempt.value}/${RECONNECT_DELAYS_MS.length}）`,
+  )
+  reconnectTimeout = setTimeout(() => {
+    reconnectTimeout = undefined
+    if (scheduledAttempt !== attemptId) return
+    void initialize()
+  }, delay)
 }
 
 async function initialize() {
   teardown()
+  const currentAttempt = attemptId
   const source = props.src.trim()
   if (!source) {
     setState('idle')
@@ -72,28 +105,30 @@ async function initialize() {
   }
 
   await nextTick()
+  if (currentAttempt !== attemptId) return
   const element = video.value
   if (!element) return
 
-  const currentAttempt = attemptId
   setState('loading')
   loadTimeout = setTimeout(() => {
     if (currentAttempt !== attemptId || state.value !== 'loading') return
-    teardown()
-    setState('error', '视频流加载超时，请检查推流状态后重试')
+    scheduleReconnect('视频流加载超时，请检查推流状态')
   }, LOAD_TIMEOUT_MS)
-  listen(element, 'playing', () => setState('playing'))
+  listen(element, 'playing', () => {
+    if (currentAttempt !== attemptId) return
+    reconnectAttempt.value = 0
+    setState('playing')
+  })
 
   if (element.canPlayType('application/vnd.apple.mpegurl')) {
     listen(element, 'loadedmetadata', () => {
       if (currentAttempt !== attemptId) return
       setState('ready')
-      playWhenAllowed(element)
+      playWhenAllowed(element, currentAttempt)
     })
     listen(element, 'error', () => {
       if (currentAttempt !== attemptId) return
-      teardown()
-      setState('error', '视频流加载失败，请检查推流状态')
+      scheduleReconnect('视频流加载失败，请检查推流状态')
     })
     element.src = source
     element.load()
@@ -110,22 +145,29 @@ async function initialize() {
   instance.on(Events.MANIFEST_PARSED, () => {
     if (currentAttempt !== attemptId) return
     setState('ready')
-    playWhenAllowed(element)
+    playWhenAllowed(element, currentAttempt)
   })
   instance.on(Events.ERROR, (_event: string, data: ErrorData) => {
     if (currentAttempt !== attemptId || !data.fatal) return
-    teardown()
-    setState('error', '视频流暂不可用，请确认推流已启动')
+    scheduleReconnect('视频流暂不可用，请确认推流已启动')
   })
   instance.attachMedia(element)
   instance.loadSource(source)
 }
 
 function retry() {
+  reconnectAttempt.value = 0
   void initialize()
 }
 
-watch(() => props.src, initialize, { immediate: true })
+watch(
+  () => props.src,
+  () => {
+    reconnectAttempt.value = 0
+    void initialize()
+  },
+  { immediate: true },
+)
 onBeforeUnmount(teardown)
 defineExpose({ retry })
 </script>
@@ -136,7 +178,7 @@ defineExpose({ retry })
 
     <div v-if="state === 'idle'" class="player-overlay">
       <VideoOff :size="34" aria-hidden="true" />
-      <p>请选择可用摄像头</p>
+      <p>暂无视频源</p>
     </div>
 
     <div v-else-if="state === 'loading'" class="player-overlay" aria-live="polite">
@@ -144,7 +186,11 @@ defineExpose({ retry })
       <p>正在连接视频流</p>
     </div>
 
-    <div v-else-if="state === 'error'" class="player-overlay" role="alert">
+    <div
+      v-else-if="state === 'reconnecting' || state === 'error'"
+      class="player-overlay"
+      role="alert"
+    >
       <VideoOff :size="34" aria-hidden="true" />
       <p>{{ errorMessage }}</p>
       <el-button
@@ -154,7 +200,7 @@ defineExpose({ retry })
         :icon="RefreshCw"
         @click="retry"
       >
-        重新加载
+        {{ state === 'reconnecting' ? '立即重试' : '重新加载' }}
       </el-button>
     </div>
   </div>

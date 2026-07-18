@@ -1,20 +1,27 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { Maximize2, RefreshCw, Search, ShieldCheck, Video } from 'lucide-vue-next'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { RefreshCw, Search, ShieldCheck, Video } from 'lucide-vue-next'
+import { ElMessage } from 'element-plus'
 import PageHeader from '@/components/PageHeader/PageHeader.vue'
-import StatusTag from '@/components/StatusTag/StatusTag.vue'
-import HlsPlayer from '@/components/HlsPlayer/HlsPlayer.vue'
+import CameraGrid from '@/components/CameraGrid/CameraGrid.vue'
+import type { CameraGridMode, CameraGridSlot } from '@/components/CameraGrid/types'
 import { cameraApi, type CameraStream, type PlaybackInfo } from '@/api/safety/camera'
 
 defineOptions({ name: 'VideoMonitorView' })
 
 const cameras = ref<CameraStream[]>([])
-const selectedId = ref<number>()
-const playback = ref<PlaybackInfo>()
 const keyword = ref('')
 const loading = ref(false)
-const playbackLoading = ref(false)
-const stage = ref<HTMLElement>()
+const layoutMode = ref<CameraGridMode>(1)
+const activeSlot = ref(0)
+const slots = reactive<CameraGridSlot[]>(
+  Array.from({ length: 4 }, (_, id) => ({ id, loading: false })),
+)
+const slotRequestTokens = [0, 0, 0, 0]
+const layoutOptions = [
+  { label: '单画面', value: 1 },
+  { label: '四宫格', value: 4 },
+]
 
 const filteredCameras = computed(() => {
   const value = keyword.value.trim().toLowerCase()
@@ -24,19 +31,115 @@ const filteredCameras = computed(() => {
   )
 })
 
-const selectedCamera = computed(() =>
-  cameras.value.find((camera) => camera.id === selectedId.value),
-)
+const activeCamera = computed(() => slots[activeSlot.value]?.camera)
+
+function cameraSlotIndex(cameraId: number) {
+  return slots.slice(0, layoutMode.value).findIndex((slot) => slot.camera?.id === cameraId)
+}
+
+function bumpSlotToken(slotId: number) {
+  const token = (slotRequestTokens[slotId] ?? 0) + 1
+  slotRequestTokens[slotId] = token
+  return token
+}
+
+function clearSlot(slotId: number) {
+  const slot = slots[slotId]
+  if (!slot) return
+  bumpSlotToken(slotId)
+  Object.assign(slot, {
+    camera: undefined,
+    playback: undefined,
+    loading: false,
+    error: undefined,
+  })
+}
+
+async function assignCameraToSlot(slotId: number, camera: CameraStream) {
+  const slot = slots[slotId]
+  if (!slot) return
+
+  const requestToken = bumpSlotToken(slotId)
+  Object.assign(slot, {
+    camera,
+    playback: undefined,
+    loading: true,
+    error: undefined,
+  })
+
+  try {
+    const result: PlaybackInfo = await cameraApi.playback(camera.id)
+    if (slotRequestTokens[slotId] !== requestToken || slot.camera?.id !== camera.id) return
+    slot.playback = result
+  } catch {
+    if (slotRequestTokens[slotId] !== requestToken || slot.camera?.id !== camera.id) return
+    slot.error = '播放地址获取失败，请稍后重试'
+  } finally {
+    if (slotRequestTokens[slotId] === requestToken) slot.loading = false
+  }
+}
 
 async function selectCamera(camera: CameraStream) {
-  selectedId.value = camera.id
-  playback.value = undefined
-  playbackLoading.value = true
-  try {
-    playback.value = await cameraApi.playback(camera.id)
-  } finally {
-    playbackLoading.value = false
+  const assignedSlot = cameraSlotIndex(camera.id)
+  if (assignedSlot >= 0) {
+    if (assignedSlot !== activeSlot.value) {
+      activeSlot.value = assignedSlot
+      ElMessage.info(`该摄像头已在画面 ${assignedSlot + 1} 中显示`)
+    }
+    const slot = slots[assignedSlot]
+    if (slot && !slot.playback && !slot.loading) await assignCameraToSlot(assignedSlot, camera)
+    return
   }
+
+  await assignCameraToSlot(activeSlot.value, camera)
+}
+
+function activateSlot(slotId: number) {
+  if (slotId < layoutMode.value) activeSlot.value = slotId
+}
+
+function reloadSlot(slotId: number) {
+  const camera = slots[slotId]?.camera
+  if (camera) void assignCameraToSlot(slotId, camera)
+}
+
+function collapseToActiveSlot() {
+  const sourceSlotId = activeSlot.value
+  if (sourceSlotId === 0) {
+    for (let slotId = 1; slotId < slots.length; slotId += 1) clearSlot(slotId)
+    activeSlot.value = 0
+    return
+  }
+
+  const source = slots[sourceSlotId]
+  const preserved = source
+    ? {
+        camera: source.camera,
+        playback: source.playback,
+        error: source.error,
+        wasLoading: source.loading,
+      }
+    : undefined
+
+  for (let slotId = 0; slotId < slots.length; slotId += 1) clearSlot(slotId)
+  activeSlot.value = 0
+
+  const target = slots[0]
+  if (!target || !preserved?.camera) return
+  Object.assign(target, {
+    camera: preserved.camera,
+    playback: preserved.playback,
+    loading: false,
+    error: preserved.error,
+  })
+  if (preserved.wasLoading) void assignCameraToSlot(0, preserved.camera)
+}
+
+function changeLayout(value: string | number | boolean | undefined) {
+  const nextMode: CameraGridMode = Number(value) === 4 ? 4 : 1
+  if (nextMode === layoutMode.value) return
+  if (nextMode === 1) collapseToActiveSlot()
+  layoutMode.value = nextMode
 }
 
 async function loadCameras() {
@@ -49,20 +152,21 @@ async function loadCameras() {
       streamStatus: '',
     })
     cameras.value = result.records
-    const nextCamera =
-      cameras.value.find((camera) => camera.id === selectedId.value) || cameras.value[0]
-    if (nextCamera) await selectCamera(nextCamera)
-    else {
-      selectedId.value = undefined
-      playback.value = undefined
+
+    for (const slot of slots) {
+      if (!slot.camera) continue
+      const currentCamera = cameras.value.find((camera) => camera.id === slot.camera?.id)
+      if (currentCamera) slot.camera = currentCamera
+      else clearSlot(slot.id)
+    }
+
+    if (!slots.slice(0, layoutMode.value).some((slot) => slot.camera) && cameras.value[0]) {
+      activeSlot.value = 0
+      await assignCameraToSlot(0, cameras.value[0])
     }
   } finally {
     loading.value = false
   }
-}
-
-async function enterFullscreen() {
-  if (stage.value?.requestFullscreen) await stage.value.requestFullscreen()
 }
 
 onMounted(loadCameras)
@@ -101,8 +205,11 @@ onMounted(loadCameras)
               :key="camera.id"
               type="button"
               class="camera-item"
-              :class="{ active: selectedId === camera.id }"
-              :aria-pressed="selectedId === camera.id"
+              :class="{
+                active: activeCamera?.id === camera.id,
+                assigned: cameraSlotIndex(camera.id) >= 0,
+              }"
+              :aria-pressed="activeCamera?.id === camera.id"
               @click="selectCamera(camera)"
             >
               <span class="camera-icon"><Video :size="17" aria-hidden="true" /></span>
@@ -110,11 +217,16 @@ onMounted(loadCameras)
                 <strong>{{ camera.deviceName }}</strong>
                 <small>{{ camera.siteName }}</small>
               </span>
-              <span
-                class="stream-dot"
-                :class="camera.streamStatus === 'ONLINE' ? 'online' : 'offline'"
-                :title="camera.streamStatus === 'ONLINE' ? '在线' : '离线'"
-              />
+              <span class="camera-state">
+                <span v-if="cameraSlotIndex(camera.id) >= 0" class="assignment-badge">
+                  {{ cameraSlotIndex(camera.id) + 1 }}
+                </span>
+                <span
+                  class="stream-dot"
+                  :class="camera.streamStatus === 'ONLINE' ? 'online' : 'offline'"
+                  :title="camera.streamStatus === 'ONLINE' ? '在线' : '离线'"
+                />
+              </span>
             </button>
             <el-empty
               v-if="!loading && filteredCameras.length === 0"
@@ -124,29 +236,30 @@ onMounted(loadCameras)
           </div>
         </section>
 
-        <section ref="stage" class="video-stage" aria-label="实时视频">
+        <section class="video-stage" aria-label="实时视频">
           <header class="video-toolbar">
             <div class="video-title">
-              <strong>{{ selectedCamera?.deviceName || '未选择摄像头' }}</strong>
-              <span>{{ selectedCamera?.siteName || '请选择左侧摄像头' }}</span>
+              <strong>实时画面</strong>
+              <span>活动画面 {{ activeSlot + 1 }} · 最多同时显示 4 路</span>
             </div>
             <div class="video-actions">
-              <StatusTag v-if="playback" :status="playback.streamStatus" />
-              <el-tooltip content="全屏播放" placement="top">
-                <el-button
-                  v-permission="'safety:monitor:view'"
-                  class="icon-button"
-                  :icon="Maximize2"
-                  circle
-                  :disabled="!selectedCamera"
-                  aria-label="全屏播放"
-                  @click="enterFullscreen"
-                />
-              </el-tooltip>
+              <el-segmented
+                class="video-layout-control"
+                :model-value="layoutMode"
+                :options="layoutOptions"
+                aria-label="视频布局模式"
+                @update:model-value="changeLayout"
+              />
             </div>
           </header>
-          <div v-loading="playbackLoading" class="video-surface">
-            <HlsPlayer :src="playback?.playbackUrl || ''" />
+          <div class="video-surface">
+            <CameraGrid
+              :mode="layoutMode"
+              :slots="slots"
+              :active-slot="activeSlot"
+              @update:active-slot="activateSlot"
+              @reload="reloadSlot"
+            />
           </div>
         </section>
 
@@ -242,7 +355,7 @@ onMounted(loadCameras)
 
 .camera-item {
   display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) 8px;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
   gap: 10px;
   width: 100%;
   min-height: 58px;
@@ -264,6 +377,10 @@ onMounted(loadCameras)
   border-left-color: var(--color-primary);
   color: var(--color-primary);
   background: #eaf3ff;
+}
+
+.camera-item.assigned:not(.active) {
+  background: #f8fbff;
 }
 
 .camera-item:focus-visible {
@@ -291,6 +408,24 @@ onMounted(loadCameras)
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.camera-state {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.assignment-badge {
+  display: inline-grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border-radius: 4px;
+  color: var(--color-primary);
+  font-size: 11px;
+  font-weight: 600;
+  background: #eaf3ff;
 }
 
 .camera-copy strong {
@@ -348,13 +483,16 @@ onMounted(loadCameras)
   margin-left: 16px;
 }
 
-.icon-button {
-  width: 34px;
-  height: 34px;
+.video-layout-control {
+  --el-segmented-bg-color: rgba(255, 255, 255, 0.12);
+  --el-segmented-item-selected-bg-color: #fff;
+  --el-segmented-item-selected-color: #12345b;
+  min-width: 148px;
 }
 
 .video-surface {
   min-height: 292px;
+  padding: 10px;
 }
 
 .ai-panel {
@@ -435,6 +573,24 @@ onMounted(loadCameras)
   .camera-list {
     min-height: 240px;
     max-height: 360px;
+  }
+}
+
+@media (max-width: 599px) {
+  .video-toolbar {
+    min-height: 0;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .video-actions {
+    margin-left: 0;
+  }
+
+  .video-layout-control {
+    width: 100%;
   }
 }
 </style>
