@@ -1,17 +1,33 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { RefreshCw, Search, ShieldCheck, Video } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
+import { useRouter } from 'vue-router'
 import PageHeader from '@/components/PageHeader/PageHeader.vue'
 import CameraGrid from '@/components/CameraGrid/CameraGrid.vue'
-import type { CameraGridMode, CameraGridSlot } from '@/components/CameraGrid/types'
+import StatusTag from '@/components/StatusTag/StatusTag.vue'
+import type {
+  AiTaskLoadState,
+  CameraGridMode,
+  CameraGridSlot,
+} from '@/components/CameraGrid/types'
 import { cameraApi, type CameraStream, type PlaybackInfo } from '@/api/safety/camera'
+import { aiTaskApi, type AiTask } from '@/api/safety/aiTask'
+import { evidenceApi, type RiskEvidence } from '@/api/safety/evidence'
+import { useAuthStore } from '@/stores/auth'
+import { formatConfidence, formatDateTime, riskTypeLabels } from '@/utils/safetyLabels'
 
 defineOptions({ name: 'VideoMonitorView' })
 
+const router = useRouter()
+const auth = useAuthStore()
 const cameras = ref<CameraStream[]>([])
+const aiTasks = ref<AiTask[]>([])
+const aiResults = ref<RiskEvidence[]>([])
 const keyword = ref('')
 const loading = ref(false)
+const aiLoading = ref(false)
+const aiTaskLoadState = ref<AiTaskLoadState>('LOADING')
 const layoutMode = ref<CameraGridMode>(1)
 const activeSlot = ref(0)
 const slots = reactive<CameraGridSlot[]>(
@@ -32,6 +48,16 @@ const filteredCameras = computed(() => {
 })
 
 const activeCamera = computed(() => slots[activeSlot.value]?.camera)
+const canViewEvidence = computed(() => auth.hasPermission('safety:evidence:list'))
+const canViewAiTasks = computed(
+  () =>
+    auth.hasPermission('safety:ai-config:view') ||
+    auth.hasPermission('safety:monitor:view'),
+)
+const monitorLoading = computed(
+  () => loading.value || aiTaskLoadState.value === 'LOADING',
+)
+let aiRequestSequence = 0
 
 function cameraSlotIndex(cameraId: number) {
   return slots.slice(0, layoutMode.value).findIndex((slot) => slot.camera?.id === cameraId)
@@ -169,7 +195,54 @@ async function loadCameras() {
   }
 }
 
-onMounted(loadCameras)
+async function loadAiTasks() {
+  if (!canViewAiTasks.value) {
+    aiTasks.value = []
+    aiTaskLoadState.value = 'RESTRICTED'
+    return
+  }
+
+  aiTaskLoadState.value = 'LOADING'
+  try {
+    aiTasks.value = await aiTaskApi.list()
+    aiTaskLoadState.value = 'READY'
+  } catch {
+    aiTasks.value = []
+    aiTaskLoadState.value = 'UNAVAILABLE'
+  }
+}
+
+async function loadMonitor() {
+  await Promise.allSettled([loadCameras(), loadAiTasks()])
+}
+
+async function loadAiResults() {
+  const cameraId = activeCamera.value?.id
+  const sequence = ++aiRequestSequence
+  if (!cameraId || !canViewEvidence.value) {
+    aiResults.value = []
+    aiLoading.value = false
+    return
+  }
+  aiLoading.value = true
+  try {
+    const result = await evidenceApi.list({ cameraId, page: 1, size: 6 })
+    if (sequence === aiRequestSequence && activeCamera.value?.id === cameraId) {
+      aiResults.value = result.records
+    }
+  } catch {
+    if (sequence === aiRequestSequence) aiResults.value = []
+  } finally {
+    if (sequence === aiRequestSequence) aiLoading.value = false
+  }
+}
+
+function openEvidence(id: number) {
+  void router.push({ path: '/risk/evidence', query: { evidenceId: String(id) } })
+}
+
+onMounted(loadMonitor)
+watch(() => activeCamera.value?.id, loadAiResults)
 </script>
 
 <template>
@@ -178,8 +251,8 @@ onMounted(loadCameras)
       <el-button
         v-permission="'safety:monitor:view'"
         :icon="RefreshCw"
-        :loading="loading"
-        @click="loadCameras"
+        :loading="monitorLoading"
+        @click="loadMonitor"
       >
         刷新列表
       </el-button>
@@ -257,6 +330,8 @@ onMounted(loadCameras)
               :mode="layoutMode"
               :slots="slots"
               :active-slot="activeSlot"
+              :ai-tasks="aiTasks"
+              :ai-task-load-state="aiTaskLoadState"
               @update:active-slot="activateSlot"
               @reload="reloadSlot"
             />
@@ -267,10 +342,41 @@ onMounted(loadCameras)
           <header class="panel-header">
             <div>
               <h2>AI 识别结果</h2>
-              <span>实时</span>
+              <span>{{ activeCamera?.deviceName || '未选择摄像头' }}</span>
             </div>
+            <el-tooltip v-if="canViewEvidence" content="刷新识别结果" placement="top">
+              <button
+                type="button"
+                class="panel-icon-button"
+                aria-label="刷新识别结果"
+                @click="loadAiResults"
+              >
+                <RefreshCw :size="16" aria-hidden="true" />
+              </button>
+            </el-tooltip>
           </header>
-          <div class="ai-empty">
+          <div v-if="!canViewEvidence" class="ai-empty">
+            <span class="ai-empty-icon"><ShieldCheck :size="34" aria-hidden="true" /></span>
+            <strong>无风险证据查看权限</strong>
+          </div>
+          <div v-else-if="aiLoading" v-loading="true" class="ai-empty" />
+          <div v-else-if="aiResults.length" class="ai-result-list">
+            <button
+              v-for="item in aiResults"
+              :key="item.id"
+              type="button"
+              class="ai-result-item"
+              @click="openEvidence(item.id)"
+            >
+              <span class="result-topline">
+                <strong>{{ riskTypeLabels[item.riskType] }}</strong>
+                <StatusTag :status="item.status" />
+              </span>
+              <span>{{ formatDateTime(item.detectedAt) }}</span>
+              <small>置信度 {{ formatConfidence(item.confidence) }} · {{ item.targetCount }} 个目标</small>
+            </button>
+          </div>
+          <div v-else class="ai-empty">
             <span class="ai-empty-icon"><ShieldCheck :size="34" aria-hidden="true" /></span>
             <strong>当前暂无识别结果</strong>
           </div>
@@ -339,6 +445,26 @@ onMounted(loadCameras)
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.panel-icon-button {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  color: var(--color-text-secondary);
+  background: #fff;
+  cursor: pointer;
+}
+
+.panel-icon-button:hover,
+.panel-icon-button:focus-visible {
+  color: var(--color-primary);
+  border-color: #b6d4fe;
+  outline: none;
 }
 
 .camera-search {
@@ -527,6 +653,61 @@ onMounted(loadCameras)
   background: #ecfbfb;
 }
 
+.ai-result-list {
+  min-height: 428px;
+  max-height: calc(100vh - 228px);
+  overflow-y: auto;
+  padding: 8px 0;
+}
+
+.ai-result-item {
+  display: block;
+  width: 100%;
+  padding: 12px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+  text-align: left;
+  background: #fff;
+  cursor: pointer;
+}
+
+.ai-result-item:hover,
+.ai-result-item:focus-visible {
+  outline: none;
+  background: #f6faff;
+}
+
+.result-topline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+
+.result-topline strong {
+  overflow: hidden;
+  color: var(--color-text-primary);
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-result-item > span:not(.result-topline),
+.ai-result-item small {
+  display: block;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-result-item small {
+  margin-top: 5px;
+  color: var(--color-text-muted);
+}
+
 @media (max-height: 820px) {
   .camera-list {
     min-height: 360px;
@@ -537,6 +718,10 @@ onMounted(loadCameras)
   }
 
   .ai-empty {
+    min-height: 358px;
+  }
+
+  .ai-result-list {
     min-height: 358px;
   }
 }
@@ -558,6 +743,11 @@ onMounted(loadCameras)
 
   .ai-empty {
     min-height: 160px;
+  }
+
+  .ai-result-list {
+    min-height: 160px;
+    max-height: 360px;
   }
 }
 

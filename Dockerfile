@@ -5,7 +5,9 @@ RUN npm ci
 COPY . .
 ARG VITE_API_BASE_URL=
 ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
-RUN npm run build-only
+RUN npm run type-check \
+    && npm run test:unit -- --run \
+    && npm run build-only
 
 FROM nginx:1.29.0-alpine3.22
 COPY nginx.conf /etc/nginx/conf.d/default.conf

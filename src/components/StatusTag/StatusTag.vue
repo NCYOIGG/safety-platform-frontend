@@ -10,6 +10,18 @@ const statusMap: Record<string, [string, string]> = {
   CHECKING: ['warning', '检测中'],
   UNKNOWN: ['info', '未检测'],
   WARNING: ['warning', '预警'],
+  PENDING_REVIEW: ['warning', '待复核'],
+  CONFIRMED: ['danger', '已确认'],
+  FALSE_POSITIVE: ['info', '误报'],
+  OPEN: ['danger', '待处理'],
+  ACKNOWLEDGED: ['warning', '已确认'],
+  CLOSED: ['success', '已关闭'],
+  RUNNING: ['warning', '分析中'],
+  IDLE: ['success', '待命'],
+  STOPPED: ['info', '已停止'],
+  ERROR: ['danger', '运行异常'],
+  SUCCEEDED: ['success', '成功'],
+  FAILED: ['danger', '失败'],
 }
 const item = computed(() => statusMap[props.status] || ['info', props.status])
 </script>

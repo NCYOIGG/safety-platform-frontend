@@ -1,6 +1,8 @@
 import { defineComponent, h, onBeforeUnmount } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
+import { createPinia } from 'pinia'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import CameraGrid from '@/components/CameraGrid/CameraGrid.vue'
 import type { CameraGridSlot } from '@/components/CameraGrid/types'
@@ -65,9 +67,11 @@ function deferred<T>() {
 }
 
 function mountView() {
+  const pinia = createPinia()
+  const router = createRouter({ history: createMemoryHistory(), routes: [] })
   return mount(VideoMonitorView, {
     global: {
-      plugins: [ElementPlus],
+      plugins: [pinia, router, ElementPlus],
       directives: { permission: () => undefined },
       stubs: { HlsPlayer: PlayerStub },
     },
@@ -79,7 +83,7 @@ async function setLayout(wrapper: ReturnType<typeof mountView>, mode: 1 | 4) {
   await flushPromises()
 }
 
-describe('VideoMonitorView', () => {
+describe('视频监控页面', () => {
   const cameras = [camera(1), camera(2), camera(3)]
 
   beforeEach(() => {
@@ -93,7 +97,7 @@ describe('VideoMonitorView', () => {
     cameraApiMock.playback.mockImplementation((id: number) => Promise.resolve(playback(id)))
   })
 
-  it('assigns cameras to the active slot, focuses duplicates, and preserves the active view', async () => {
+  it('向活动画面分配摄像头、聚焦重复项并保留当前画面', async () => {
     const wrapper = mountView()
     await flushPromises()
     await setLayout(wrapper, 4)
@@ -119,7 +123,7 @@ describe('VideoMonitorView', () => {
     wrapper.unmount()
   })
 
-  it('ignores a stale playback response for each independently guarded slot', async () => {
+  it('每个画面独立忽略过期的播放地址响应', async () => {
     const cameraTwo = deferred<PlaybackInfo>()
     const cameraThree = deferred<PlaybackInfo>()
     cameraApiMock.playback.mockImplementation((id: number) => {

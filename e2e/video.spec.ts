@@ -118,7 +118,7 @@ const menus = [
 ]
 
 function success(data: unknown) {
-  return { code: 0, message: 'success', data, traceId: 'e2e-video' }
+  return { code: 0, message: '操作成功', data, traceId: 'e2e-video' }
 }
 
 async function fulfillApi(route: Route) {
@@ -203,7 +203,7 @@ async function prepare(page: Page) {
     if (/^\/api\/safety\/cameras\/\d+\/playback$/.test(pathname)) playbackRequests.push(pathname)
     await fulfillApi(route)
   })
-  await page.route('**/hls/**', (route) => route.fulfill({ status: 404, body: 'not running' }))
+  await page.route('**/hls/**', (route) => route.fulfill({ status: 404, body: '未启动' }))
   return { playbackRequests }
 }
 

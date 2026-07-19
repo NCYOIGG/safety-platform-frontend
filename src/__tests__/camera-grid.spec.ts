@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import CameraGrid from '@/components/CameraGrid/CameraGrid.vue'
 import type { CameraGridSlot } from '@/components/CameraGrid/types'
 import type { CameraStream, PlaybackInfo } from '@/api/safety/camera'
+import type { AiTask, AiTaskRuntimeStatus } from '@/api/safety/aiTask'
 
 const destroyPlayer = vi.fn<(source: string) => void>()
 
@@ -47,6 +48,39 @@ function playback(id: number): PlaybackInfo {
   }
 }
 
+function aiTask(cameraId: number, runtimeStatus: AiTaskRuntimeStatus, enabled = true): AiTask {
+  return {
+    id: cameraId,
+    cameraId,
+    deviceId: 100 + cameraId,
+    deviceCode: `CAM-${cameraId}`,
+    cameraName: `测试摄像头 ${cameraId}`,
+    siteId: 1,
+    siteName: '滨江智慧工地一期',
+    enabled,
+    frameIntervalSeconds: 5,
+    timeoutMs: 3000,
+    runtimeStatus,
+    totalFrames: 12,
+    consecutiveFailures: runtimeStatus === 'ERROR' ? 1 : 0,
+    lastAttemptAt: '2026-07-21T09:00:00',
+    lastSuccessAt: '2026-07-21T08:59:55',
+    lastFailureAt: runtimeStatus === 'ERROR' ? '2026-07-21T09:00:00' : null,
+    lastError: runtimeStatus === 'ERROR' ? 'AI 服务响应超时' : null,
+    version: 1,
+    updatedAt: '2026-07-21T09:00:00',
+  }
+}
+
+function aiTasks(): AiTask[] {
+  return [
+    aiTask(1, 'IDLE'),
+    aiTask(2, 'RUNNING'),
+    aiTask(3, 'ERROR'),
+    aiTask(4, 'STOPPED', false),
+  ]
+}
+
 function populatedSlots(): CameraGridSlot[] {
   return Array.from({ length: 4 }, (_, id) => ({
     id,
@@ -58,7 +92,13 @@ function populatedSlots(): CameraGridSlot[] {
 
 function mountGrid(mode: 1 | 4 = 4) {
   return mount(CameraGrid, {
-    props: { mode, slots: populatedSlots(), activeSlot: 0 },
+    props: {
+      mode,
+      slots: populatedSlots(),
+      activeSlot: 0,
+      aiTasks: aiTasks(),
+      aiTaskLoadState: 'READY',
+    },
     global: {
       plugins: [ElementPlus],
       directives: { permission: () => undefined },
@@ -67,10 +107,10 @@ function mountGrid(mode: 1 | 4 = 4) {
   })
 }
 
-describe('CameraGrid', () => {
+describe('摄像头宫格', () => {
   beforeEach(() => destroyPlayer.mockClear())
 
-  it('renders four explicit button-like slots and emits the active slot', async () => {
+  it('渲染四个可操作画面并提交当前活动画面', async () => {
     const wrapper = mountGrid()
 
     expect(wrapper.findAll('.camera-tile')).toHaveLength(4)
@@ -84,7 +124,23 @@ describe('CameraGrid', () => {
     wrapper.unmount()
   })
 
-  it('unmounts the three hidden players when switching from four to one', async () => {
+  it('显示每个摄像头的真实 AI 任务状态', () => {
+    const wrapper = mountGrid()
+    const states = wrapper.findAll('.ai-state')
+
+    expect(states.map((state) => state.text())).toEqual([
+      'AI 已启用',
+      'AI 识别中',
+      'AI 运行异常',
+      'AI 已停止',
+    ])
+    expect(wrapper.text()).not.toContain('AI 待接入')
+    expect(states[2]?.attributes('title')).toBe('AI 服务响应超时')
+
+    wrapper.unmount()
+  })
+
+  it('从四宫格切换为单画面时卸载三个隐藏播放器', async () => {
     const wrapper = mountGrid()
 
     await wrapper.setProps({ mode: 1 })
@@ -101,7 +157,7 @@ describe('CameraGrid', () => {
     wrapper.unmount()
   })
 
-  it('emits reload only for the failed slot', async () => {
+  it('仅为加载失败的画面提交重新加载事件', async () => {
     const slots = populatedSlots()
     slots[1] = {
       id: 1,
@@ -110,7 +166,13 @@ describe('CameraGrid', () => {
       error: '播放地址获取失败，请稍后重试',
     }
     const wrapper = mount(CameraGrid, {
-      props: { mode: 4, slots, activeSlot: 1 },
+      props: {
+        mode: 4,
+        slots,
+        activeSlot: 1,
+        aiTasks: aiTasks(),
+        aiTaskLoadState: 'READY',
+      },
       global: {
         plugins: [ElementPlus],
         directives: { permission: () => undefined },

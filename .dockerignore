@@ -3,4 +3,5 @@ dist
 .git
 *.log
 e2e
-src/**/__tests__
+playwright-report
+test-results

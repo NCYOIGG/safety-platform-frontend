@@ -36,7 +36,7 @@ describe('视频监控前端基础', () => {
     removeDynamicRoutes()
   })
 
-  it('updates a camera with its optimistic-lock version', async () => {
+  it('更新摄像头时携带乐观锁版本', async () => {
     requestMock.put.mockResolvedValue({ id: 8 })
     const payload = {
       deviceId: 21,
@@ -50,7 +50,7 @@ describe('视频监控前端基础', () => {
     expect(requestMock.put).toHaveBeenCalledWith('/api/safety/cameras/8', payload)
   })
 
-  it('requests playback from the relative safety endpoint', async () => {
+  it('通过相对安全业务接口请求播放地址', async () => {
     requestMock.get.mockResolvedValue({ playbackUrl: '/hls/test1/index.m3u8' })
 
     await cameraApi.playback(8)
@@ -58,7 +58,7 @@ describe('视频监控前端基础', () => {
     expect(requestMock.get).toHaveBeenCalledWith('/api/safety/cameras/8/playback')
   })
 
-  it('installs both backend-provided video component paths', () => {
+  it('注册后端菜单提供的两个视频组件路径', () => {
     installDynamicRoutes([
       menu({
         id: 10,

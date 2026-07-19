@@ -53,7 +53,7 @@ function emitFatal(instance = lastInstance()) {
   instance?.handlers.get('error')?.('error', { fatal: true })
 }
 
-describe('HlsPlayer', () => {
+describe('HLS 播放器', () => {
   beforeEach(() => {
     hlsMock.instances.length = 0
     hlsMock.isSupported.mockReturnValue(true)
@@ -68,7 +68,7 @@ describe('HlsPlayer', () => {
     vi.restoreAllMocks()
   })
 
-  it('uses hls.js and releases the instance when unmounted', async () => {
+  it('使用 hls.js 播放并在卸载时释放实例', async () => {
     const wrapper = mountPlayer()
     await flushPromises()
 
@@ -85,7 +85,7 @@ describe('HlsPlayer', () => {
     expect(instance?.destroy).toHaveBeenCalledOnce()
   })
 
-  it('reconnects at 1/2/5/10/30 seconds and stops after five retries', async () => {
+  it('按 1/2/5/10/30 秒重连并在五次后停止', async () => {
     vi.useFakeTimers()
     const wrapper = mountPlayer()
     await flushPromises()
@@ -118,7 +118,7 @@ describe('HlsPlayer', () => {
     wrapper.unmount()
   })
 
-  it('resets the reconnect sequence after playback succeeds', async () => {
+  it('播放成功后重置重连次数', async () => {
     vi.useFakeTimers()
     const wrapper = mountPlayer()
     await flushPromises()
@@ -140,7 +140,7 @@ describe('HlsPlayer', () => {
     wrapper.unmount()
   })
 
-  it('manual retry cancels the timer and resets the reconnect sequence', async () => {
+  it('人工重试会取消计时器并重置重连次数', async () => {
     vi.useFakeTimers()
     const wrapper = mountPlayer()
     await flushPromises()
@@ -167,7 +167,7 @@ describe('HlsPlayer', () => {
     wrapper.unmount()
   })
 
-  it('cancels a pending reconnect when the source changes', async () => {
+  it('切换视频源时取消等待中的重连', async () => {
     vi.useFakeTimers()
     const wrapper = mountPlayer()
     await flushPromises()
@@ -189,7 +189,7 @@ describe('HlsPlayer', () => {
     wrapper.unmount()
   })
 
-  it('cancels a pending reconnect when unmounted', async () => {
+  it('卸载时取消等待中的重连', async () => {
     vi.useFakeTimers()
     const wrapper = mountPlayer()
     await flushPromises()
@@ -203,7 +203,7 @@ describe('HlsPlayer', () => {
     expect(hlsMock.instances).toHaveLength(1)
   })
 
-  it('turns a load timeout into the first bounded reconnect', async () => {
+  it('加载超时后进入第一次有限重连', async () => {
     vi.useFakeTimers()
     const wrapper = mountPlayer()
     await flushPromises()
@@ -218,7 +218,7 @@ describe('HlsPlayer', () => {
     wrapper.unmount()
   })
 
-  it('prefers native HLS support when the browser provides it', async () => {
+  it('浏览器支持原生 HLS 时优先使用原生播放', async () => {
     vi.mocked(HTMLMediaElement.prototype.canPlayType).mockReturnValue('probably')
     const wrapper = mountPlayer()
     await flushPromises()

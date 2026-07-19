@@ -3,7 +3,8 @@ import { computed } from 'vue'
 import { Maximize2, RefreshCw, ShieldCheck, VideoOff } from 'lucide-vue-next'
 import HlsPlayer from '@/components/HlsPlayer/HlsPlayer.vue'
 import StatusTag from '@/components/StatusTag/StatusTag.vue'
-import type { CameraGridMode, CameraGridSlot } from './types'
+import type { AiTask } from '@/api/safety/aiTask'
+import type { AiTaskLoadState, CameraGridMode, CameraGridSlot } from './types'
 
 defineOptions({ name: 'CameraGrid' })
 
@@ -11,6 +12,8 @@ const props = defineProps<{
   mode: CameraGridMode
   slots: CameraGridSlot[]
   activeSlot: number
+  aiTasks: AiTask[]
+  aiTaskLoadState: AiTaskLoadState
 }>()
 
 const emit = defineEmits<{
@@ -19,6 +22,48 @@ const emit = defineEmits<{
 }>()
 
 const visibleSlots = computed(() => props.slots.slice(0, props.mode))
+const aiTaskByCamera = computed(
+  () => new Map(props.aiTasks.map((task) => [task.cameraId, task] as const)),
+)
+
+interface AiStateView {
+  label: string
+  title: string
+  tone: 'success' | 'danger' | 'muted'
+}
+
+function aiState(slot: CameraGridSlot): AiStateView {
+  if (props.aiTaskLoadState === 'LOADING') {
+    return { label: 'AI 状态加载中', title: '正在获取 AI 任务状态', tone: 'muted' }
+  }
+  if (props.aiTaskLoadState === 'RESTRICTED') {
+    return { label: 'AI 状态受限', title: '当前账号无 AI 任务查看权限', tone: 'muted' }
+  }
+  if (props.aiTaskLoadState === 'UNAVAILABLE') {
+    return { label: 'AI 状态不可用', title: 'AI 任务状态暂时无法获取', tone: 'muted' }
+  }
+
+  const task = slot.camera ? aiTaskByCamera.value.get(slot.camera.id) : undefined
+  if (!task) return { label: 'AI 未配置', title: '该摄像头没有 AI 任务配置', tone: 'muted' }
+  if (!task.enabled || task.runtimeStatus === 'STOPPED') {
+    return { label: 'AI 已停止', title: '该摄像头的 AI 抽帧任务已停止', tone: 'muted' }
+  }
+  if (task.runtimeStatus === 'ERROR') {
+    return {
+      label: 'AI 运行异常',
+      title: task.lastError || '该摄像头的 AI 抽帧任务运行异常',
+      tone: 'danger',
+    }
+  }
+  if (task.runtimeStatus === 'RUNNING') {
+    return { label: 'AI 识别中', title: '正在执行抽帧识别', tone: 'success' }
+  }
+  return {
+    label: 'AI 已启用',
+    title: `AI 抽帧任务已启用，间隔 ${task.frameIntervalSeconds} 秒`,
+    tone: 'success',
+  }
+}
 
 function activate(slotId: number) {
   emit('update:activeSlot', slotId)
@@ -54,9 +99,14 @@ async function enterFullscreen(event: MouseEvent) {
             <small>{{ slot.camera?.siteName || '等待摄像头分配' }}</small>
           </div>
           <div class="tile-actions">
-            <span class="ai-state" title="AI 识别将在后续任务接入">
+            <span
+              v-if="slot.camera"
+              class="ai-state"
+              :class="`ai-state--${aiState(slot).tone}`"
+              :title="aiState(slot).title"
+            >
               <ShieldCheck :size="13" aria-hidden="true" />
-              AI 待接入
+              {{ aiState(slot).label }}
             </span>
             <StatusTag
               v-if="slot.playback || slot.camera"
@@ -195,9 +245,20 @@ async function enterFullscreen(event: MouseEvent) {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: #a7f3d0;
   font-size: 11px;
   white-space: nowrap;
+}
+
+.ai-state--success {
+  color: #a7f3d0;
+}
+
+.ai-state--danger {
+  color: #fca5a5;
+}
+
+.ai-state--muted {
+  color: #cbd5e1;
 }
 
 .tile-icon-button {
