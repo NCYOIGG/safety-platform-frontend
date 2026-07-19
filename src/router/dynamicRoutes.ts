@@ -14,6 +14,10 @@ const components: Record<string, () => Promise<unknown>> = {
   'ai/config/index': () => import('@/views/ai/config/index.vue'),
   'risk/evidence/index': () => import('@/views/risk/evidence/index.vue'),
   'alarms/index': () => import('@/views/alarms/index.vue'),
+  'environment/monitoring/index': () => import('@/views/environment/EnvironmentMonitoringView.vue'),
+  'environment/alerts/index': () => import('@/views/environment/EnvironmentAlertView.vue'),
+  'environment/sprinklers/index': () => import('@/views/environment/EnvironmentSprinklerView.vue'),
+  'environment/statistics/index': () => import('@/views/environment/EnvironmentStatisticsView.vue'),
 }
 
 const installed: string[] = []
