@@ -35,7 +35,8 @@ export interface SprinklerPlan { id?: number; siteId?: number; deviceId: number;
 export interface EnvironmentStatistic { metricCode: EnvironmentMetricCode; time: string; maxValue: number; minValue: number; averageValue: number; sampleCount: number }
 export interface EnvironmentDailyReport { id: number; siteId: number; reportDate: string; summary?: string; createdAt?: string; [key: string]: unknown }
 export interface EnvironmentWeather { temperature: number; humidity: number; windSpeed?: number; windLevel?: string; description?: string; source?: string; cachedAt?: string; degraded?: boolean }
-export interface EnvironmentNotification { id: number; alarmId: number; channel?: string; receiver?: string; status?: string; sentAt?: string; failureReason?: string }
+export type EnvironmentNotificationStatus = 'SENT' | 'FAILED' | 'GAVE_UP'
+export interface EnvironmentNotification { id: number; alarmId: number; channel?: string; recipient?: string; status?: EnvironmentNotificationStatus; sentAt?: string | null; failureReason?: string | null; createdAt?: string }
 
 export interface EnvironmentDateQuery { siteId: number; startAt?: string; endAt?: string }
 export interface EnvironmentStatisticsQuery extends EnvironmentDateQuery { type: TrendGranularity }

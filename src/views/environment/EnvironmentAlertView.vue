@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import axios from 'axios'
 import { computed, onMounted, ref } from 'vue'
 import { environmentApi } from '@/api/environment'
 import { useEnvironmentSites } from '@/composables/useEnvironmentSites'
 import PageHeader from '@/components/PageHeader/PageHeader.vue'
-import StatusTag from '@/components/StatusTag/StatusTag.vue'
 import AlarmDrawer from '@/components/environment/AlarmDrawer.vue'
 import EmptyState from '@/components/environment/EmptyState.vue'
+import { ElMessage } from 'element-plus'
 import type { AlarmLevel, AlarmStatus, EnvironmentAlarm } from '@/types/environment'
 
 const siteId = ref(1)
@@ -18,6 +19,19 @@ const drawerOpen = ref(false)
 const loading = ref(false)
 const error = ref(false)
 const { sites, loadingSites, siteError, loadSites } = useEnvironmentSites()
+
+const metricText: Record<EnvironmentAlarm['metricCode'], string> = {
+  PM25: 'PM2.5',
+  PM10: 'PM10',
+  NOISE: '施工噪声',
+  TEMPERATURE: '温度',
+  HUMIDITY: '湿度',
+}
+const levelText: Record<AlarmLevel, string> = { WARNING: '预警', SERIOUS: '严重', CRITICAL: '紧急' }
+const statusText: Record<AlarmStatus, string> = { OPEN: '待确认', RECOVERED: '已恢复待关闭', CLOSED: '已关闭' }
+const metricLabel = (code: string) => metricText[code as EnvironmentAlarm['metricCode']] || code
+const levelLabel = (value: string) => levelText[value as AlarmLevel] || value
+const statusLabel = (value: string) => statusText[value as AlarmStatus] || value
 
 const filtered = computed(() => alarms.value.filter(alarm => (
   (!level.value || alarm.level === level.value)
@@ -36,6 +50,28 @@ async function load() {
   loading.value = true
   error.value = false
   try {
+    alarms.value = await environmentApi.alarms(siteId.value)
+  } catch {
+    alarms.value = []
+    error.value = true
+  } finally {
+    loading.value = false
+  }
+}
+
+async function refreshAlarms() {
+  loading.value = true
+  error.value = false
+  try {
+    try {
+      await environmentApi.evaluateAlarms(siteId.value)
+    } catch (evaluateError) {
+      if (axios.isAxiosError(evaluateError) && evaluateError.response?.status === 403) {
+        ElMessage.warning('当前账号无重新评估权限，已刷新现有报警数据')
+      } else {
+        ElMessage.warning('报警重新评估未完成，已刷新现有报警数据')
+      }
+    }
     alarms.value = await environmentApi.alarms(siteId.value)
   } catch {
     alarms.value = []
@@ -68,7 +104,7 @@ onMounted(initialize)
 <template>
   <div class="page environment-alert">
     <PageHeader title="环境预警" description="闭环处置施工现场扬尘、噪声等环境超标报警。">
-      <el-button type="primary" :loading="loading" @click="load">刷新报警</el-button>
+      <el-button type="primary" :loading="loading" :disabled="!!siteError" @click="refreshAlarms">刷新报警</el-button>
     </PageHeader>
 
     <section class="alarm-summary">
@@ -110,15 +146,18 @@ onMounted(initialize)
       <div class="table-actions"><strong>环境报警列表</strong><span class="muted">当前筛选 {{ filtered.length }} 条</span></div>
       <el-table v-if="filtered.length" :data="filtered" stripe @row-click="show">
         <el-table-column prop="id" label="报警编号" width="90" />
-        <el-table-column prop="metricCode" label="超标指标" />
-        <el-table-column label="等级"><template #default="scope"><StatusTag :status="scope.row.level" /></template></el-table-column>
+        <el-table-column label="超标指标"><template #default="scope">{{ metricLabel(scope.row.metricCode) }}</template></el-table-column>
+        <el-table-column label="等级">
+          <template #default="scope"><span :class="['level-tag', `level-${scope.row.level.toLowerCase()}`]">{{ levelLabel(scope.row.level) }}</span></template>
+        </el-table-column>
         <el-table-column prop="peakValue" label="峰值" />
         <el-table-column prop="mergeCount" label="连续超标" />
-        <el-table-column label="状态"><template #default="scope"><StatusTag :status="scope.row.status" /></template></el-table-column>
+        <el-table-column prop="firstTriggeredAt" label="首次触发" min-width="170" />
+        <el-table-column label="状态"><template #default="scope"><span :class="['status-tag', `status-${scope.row.status.toLowerCase()}`]">{{ statusLabel(scope.row.status) }}</span></template></el-table-column>
         <el-table-column prop="lastTriggeredAt" label="最近触发" min-width="170" />
         <el-table-column label="操作" width="80"><template #default="scope"><el-button link type="primary" @click.stop="show(scope.row)">详情</el-button></template></el-table-column>
       </el-table>
-      <EmptyState v-else-if="!loading" :error="error" :title="error ? '环境报警加载失败' : '暂无匹配的环境报警'" />
+      <EmptyState v-else-if="!loading" :error="error" :title="error ? '环境报警加载失败' : '暂无触发的环境报警'" description="当前场地已有环境采集数据；当 PM2.5、PM10 或噪声连续超过配置阈值时，系统将自动生成报警。" />
     </section>
     <AlarmDrawer v-model:open="drawerOpen" :alarm="selected" @changed="load" />
   </div>
@@ -134,6 +173,13 @@ onMounted(initialize)
 .alarm-summary .success strong { color: var(--color-success); }
 .el-select { width: 190px; }
 .site-error { margin-top: 4px; }
+.level-tag, .status-tag { display: inline-flex; align-items: center; min-height: 24px; padding: 0 9px; border-radius: 4px; font-size: 13px; }
+.level-warning { color: #b45309; background: #fff7e6; border: 1px solid #f6c56b; }
+.level-serious { color: #c2410c; background: #fff1eb; border: 1px solid #fb923c; }
+.level-critical { color: #dc2626; background: #fef2f2; border: 1px solid #fca5a5; }
+.status-open { color: #b45309; background: #fff7e6; }
+.status-recovered { color: #15803d; background: #f0fdf4; }
+.status-closed { color: #64748b; background: #f1f5f9; }
 @media (max-width: 800px) { .alarm-summary { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 480px) { .alarm-summary { grid-template-columns: 1fr; } }
 </style>

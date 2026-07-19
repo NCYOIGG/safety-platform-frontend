@@ -13,6 +13,7 @@ export const environmentApi = {
   createRule: (data: EnvironmentRulePayload) => request.post<never, EnvironmentRule>(`${base}/rules`, data),
   updateRule: (id: number, data: EnvironmentRulePayload) => request.put<never, EnvironmentRule>(`${base}/rules/${id}`, data),
   alarms: (siteId: number, params?: { level?: AlarmLevel; status?: AlarmStatus }) => request.get<never, EnvironmentAlarm[]>(`${base}/alarms`, { params: { siteId, ...params } }),
+  evaluateAlarms: (siteId: number) => request.post<never, EnvironmentAlarm[]>(`${base}/alarms/evaluate`, undefined, { params: { siteId } }),
   acknowledgeAlarm: (id: number) => request.post<never, EnvironmentAlarm>(`${base}/alarms/${id}/acknowledgement`),
   closeAlarm: (id: number) => request.post<never, EnvironmentAlarm>(`${base}/alarms/${id}/close`),
   sprinklers: async (siteId: number) => {
