@@ -19,6 +19,13 @@ const statusMap: Record<string, [string, string]> = {
   AUTO_ON: ['success', '自动喷淋'],
   MANUAL_ON: ['warning', '人工控制'],
   STOP_PENDING: ['warning', '延时停止'],
+  NORMAL: ['success', '正常'],
+  VALID: ['success', '有效'],
+  PENDING: ['info', '待下发'],
+  SENT: ['primary', '待回执'],
+  SUCCEEDED: ['success', '已成功'],
+  FAILED: ['danger', '失败'],
+  TIMEOUT: ['warning', '已超时'],
 }
 const item = computed(() => statusMap[props.status] || ['info', props.status])
 </script>
