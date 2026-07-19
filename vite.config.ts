@@ -17,6 +17,11 @@ export default defineConfig(({ mode }) => {
           target: env.VITE_DEV_PROXY_TARGET || 'http://localhost:9000',
           changeOrigin: true,
         },
+        '/ws': {
+          target: env.VITE_DEV_PROXY_TARGET || 'http://localhost:9000',
+          changeOrigin: true,
+          ws: true,
+        },
         '/hls': {
           target: env.VITE_HLS_PROXY_TARGET || 'http://127.0.0.1:8068',
           changeOrigin: true,

@@ -18,6 +18,12 @@ const components: Record<string, () => Promise<unknown>> = {
   'environment/alerts/index': () => import('@/views/environment/EnvironmentAlertView.vue'),
   'environment/sprinklers/index': () => import('@/views/environment/EnvironmentSprinklerView.vue'),
   'environment/statistics/index': () => import('@/views/environment/EnvironmentStatisticsView.vue'),
+  'monitoring/tower-crane/index': () => import('@/views/monitoring/TowerCraneView.vue'),
+  'monitoring/construction-lift/index': () => import('@/views/monitoring/ConstructionLiftView.vue'),
+  'monitoring/high-formwork/index': () => import('@/views/monitoring/HighFormworkView.vue'),
+  'monitoring/deep-pit/index': () => import('@/views/monitoring/DeepPitView.vue'),
+  'monitoring/alarms/index': () => import('@/views/monitoring/AlarmCenterView.vue'),
+  'monitoring/thresholds/index': () => import('@/views/monitoring/ThresholdRuleView.vue'),
 }
 
 const installed: string[] = []
@@ -31,7 +37,7 @@ function visit(items: MenuItem[]) {
       !['Dashboard', 'Profile'].includes(menu.routeName)
     ) {
       const component = components[menu.componentPath]
-      if (component) {
+      if (component && !router.hasRoute(menu.routeName)) {
         const route: RouteRecordRaw = {
           path: (menu.routePath || '').replace(/^\//, ''),
           name: menu.routeName,
