@@ -15,7 +15,10 @@ export const environmentApi = {
   alarms: (siteId: number, params?: { level?: AlarmLevel; status?: AlarmStatus }) => request.get<never, EnvironmentAlarm[]>(`${base}/alarms`, { params: { siteId, ...params } }),
   acknowledgeAlarm: (id: number) => request.post<never, EnvironmentAlarm>(`${base}/alarms/${id}/acknowledgement`),
   closeAlarm: (id: number) => request.post<never, EnvironmentAlarm>(`${base}/alarms/${id}/close`),
-  sprinklers: (siteId: number) => request.get<never, SprinklerDevice[]>(`${base}/sprinklers`, { params: { siteId } }),
+  sprinklers: async (siteId: number) => {
+    const views = await request.get<never, Array<{ config: { deviceId: number; siteId: number; status: SprinklerDevice['status']; autoEnabled: boolean }; tasks: unknown[] }>>(`${base}/sprinklers`, { params: { siteId } })
+    return views.map(view => ({ deviceId: view.config.deviceId, siteId: view.config.siteId, status: view.config.status, autoEnabled: view.config.autoEnabled, deviceName: `喷淋设备 ${view.config.deviceId}` }))
+  },
   updateSprinklerConfig: (data: SprinklerConfig) => request.put<never, SprinklerConfig>(`${base}/sprinklers/config`, data),
   startSprinkler: (deviceId: number) => request.post(`${base}/sprinklers/${deviceId}/start`),
   stopSprinkler: (deviceId: number) => request.post(`${base}/sprinklers/${deviceId}/stop`),
