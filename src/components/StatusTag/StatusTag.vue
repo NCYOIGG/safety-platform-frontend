@@ -24,8 +24,6 @@ const statusMap: Record<string, [string, string]> = {
   STOPPED: ['info', '已停止'],
   OFF: ['info', '已停止'],
   ERROR: ['danger', '运行异常'],
-  SUCCEEDED: ['success', '成功'],
-  FAILED: ['danger', '失败'],
   AUTO_ON: ['success', '自动喷淋'],
   MANUAL_ON: ['warning', '人工控制'],
   STOP_PENDING: ['warning', '延时停止'],

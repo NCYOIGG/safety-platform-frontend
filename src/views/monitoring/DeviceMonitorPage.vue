@@ -167,19 +167,52 @@ async function initialize() {
     sites.value = siteOptions
     deviceTypes.value = typeOptions
     definitions.value = metricOptions
-    selectedSiteId.value = siteOptions[0]?.id
-    await loadDevices()
+    await loadInitialDevices()
     connectSocket()
   } finally { loading.value = false }
+}
+
+async function requestDevices(siteId: number, deviceTypeId: number) {
+  return deviceApi.list({ siteId, deviceTypeId, page: 1, size: 100 })
+}
+
+function applyDevices(records: Device[]) {
+  devices.value = records
+  if (!records.some((item) => item.id === selectedDeviceId.value)) {
+    selectedDeviceId.value = records[0]?.id
+  }
+}
+
+async function loadInitialDevices() {
+  const type = deviceTypes.value.find((item) => item.code === props.typeCode)
+  if (!type) {
+    selectedSiteId.value = sites.value[0]?.id
+    applyDevices([])
+    await loadDetail()
+    return
+  }
+
+  for (const site of sites.value) {
+    const result = await requestDevices(site.id, type.id)
+    if (result.records.length) {
+      selectedSiteId.value = site.id
+      applyDevices(result.records)
+      await loadDetail()
+      return
+    }
+  }
+
+  selectedSiteId.value = sites.value[0]?.id
+  applyDevices([])
+  await loadDetail()
 }
 
 async function loadDevices() {
   if (!selectedSiteId.value) return
   const type = deviceTypes.value.find((item) => item.code === props.typeCode)
-  if (!type) { devices.value = []; selectedDeviceId.value = undefined; return }
-  const result = await deviceApi.list({ siteId: selectedSiteId.value, deviceTypeId: type.id, page: 1, size: 100 })
-  devices.value = result.records
-  if (!devices.value.some((item) => item.id === selectedDeviceId.value)) selectedDeviceId.value = devices.value[0]?.id
+  if (!type) { applyDevices([]); await loadDetail(); return }
+  const result = await requestDevices(selectedSiteId.value, type.id)
+  applyDevices(result.records)
   await loadDetail()
 }
 
