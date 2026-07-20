@@ -38,6 +38,42 @@ export const staticRoutes: RouteRecordRaw[] = [
         component: () => import('@/views/profile/ProfileView.vue'),
         meta: { title: '个人中心' },
       },
+      {
+        path: 'monitoring/tower-cranes',
+        name: 'TowerCraneMonitoring',
+        component: () => import('@/views/monitoring/TowerCraneView.vue'),
+        meta: { title: '塔吊监测', permission: 'resource:device:list' },
+      },
+      {
+        path: 'monitoring/construction-lifts',
+        name: 'ConstructionLiftMonitoring',
+        component: () => import('@/views/monitoring/ConstructionLiftView.vue'),
+        meta: { title: '升降机监测', permission: 'resource:device:list' },
+      },
+      {
+        path: 'monitoring/high-formwork',
+        name: 'HighFormworkMonitoring',
+        component: () => import('@/views/monitoring/HighFormworkView.vue'),
+        meta: { title: '高支模监测', permission: 'resource:device:list' },
+      },
+      {
+        path: 'monitoring/deep-pits',
+        name: 'DeepPitMonitoring',
+        component: () => import('@/views/monitoring/DeepPitView.vue'),
+        meta: { title: '深基坑监测', permission: 'resource:device:list' },
+      },
+      {
+        path: 'monitoring/alarms',
+        name: 'DeviceAlarmCenter',
+        component: () => import('@/views/monitoring/AlarmCenterView.vue'),
+        meta: { title: '设备告警中心', permission: 'resource:device:list' },
+      },
+      {
+        path: 'monitoring/thresholds',
+        name: 'DeviceThresholdRules',
+        component: () => import('@/views/monitoring/ThresholdRuleView.vue'),
+        meta: { title: '监测配置', permission: 'resource:device:list' },
+      },
     ],
   },
   {
