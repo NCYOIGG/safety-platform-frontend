@@ -25,6 +25,7 @@ import StatusTag from '@/components/StatusTag/StatusTag.vue'
 import EmptyState from '@/components/environment/EmptyState.vue'
 import DeviceSchematic from '@/components/device-monitoring/DeviceSchematic.vue'
 import DeviceAlarmDrawer from '@/components/device-monitoring/DeviceAlarmDrawer.vue'
+import TowerCraneLiveViewer from '@/components/device-monitoring/TowerCraneLiveViewer.vue'
 import { useDeviceMonitoringSocket } from '@/composables/useDeviceMonitoringSocket'
 import {
   DEVICE_MONITOR_CONFIGS,
@@ -382,7 +383,24 @@ onBeforeUnmount(() => { if (pollTimer) window.clearInterval(pollTimer) })
         </div>
       </aside>
 
-      <DeviceSchematic :config="config" :device-name="realtime?.deviceName || selectedDevice?.deviceName" :device-code="realtime?.deviceCode || selectedDevice?.deviceCode" :online-status="realtime?.onlineStatus || selectedDevice?.onlineStatus" :risk="overallRisk" :last-data-at="realtime?.lastDataAt || latest?.receivedAt" />
+      <TowerCraneLiveViewer
+        v-if="typeCode === 'TOWER_CRANE'"
+        :device-name="realtime?.deviceName || selectedDevice?.deviceName"
+        :device-code="realtime?.deviceCode || selectedDevice?.deviceCode"
+        :online-status="realtime?.onlineStatus || selectedDevice?.onlineStatus"
+        :last-data-at="realtime?.lastDataAt || latest?.receivedAt"
+        :latest="latest"
+        :definitions="definitions"
+      />
+      <DeviceSchematic
+        v-else
+        :config="config"
+        :device-name="realtime?.deviceName || selectedDevice?.deviceName"
+        :device-code="realtime?.deviceCode || selectedDevice?.deviceCode"
+        :online-status="realtime?.onlineStatus || selectedDevice?.onlineStatus"
+        :risk="overallRisk"
+        :last-data-at="realtime?.lastDataAt || latest?.receivedAt"
+      />
 
       <aside class="parameter-panel card">
         <header><div><strong>关键运行参数</strong><span>{{ dateTime(latest?.receivedAt) }}</span></div><StatusTag :status="overallRisk === 'NORMAL' ? 'NORMAL' : overallRisk" /></header>
@@ -485,5 +503,5 @@ onBeforeUnmount(() => { if (pollTimer) window.clearInterval(pollTimer) })
 .command-target { display: flex; align-items: center; gap: 11px; margin-bottom: 18px; padding: 13px; border: 1px solid var(--color-border); border-radius: 8px; background: #f8fafc; }.command-target > div { flex: 1; }.command-target b,.command-target span { display: block; }.command-target span { margin-top: 3px; color: var(--color-text-secondary); font-size: 12px; }.command-presets { width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }.command-presets button { min-height: 74px; padding: 10px; border: 1px solid var(--color-border); border-radius: 7px; background: #fff; color: inherit; cursor: pointer; text-align: left; }.command-presets button.active { border-color: var(--color-primary); background: #edf5ff; }.command-presets button.dangerous.active { border-color: var(--color-danger); background: #fef2f2; }.command-presets b,.command-presets span { display: block; }.command-presets span { margin-top: 5px; color: var(--color-text-secondary); font-size: 11px; line-height: 1.4; }.field-unit { margin-left: 8px; color: var(--color-text-secondary); font-size: 13px; }
 @media (max-width: 1280px) { .monitor-grid { grid-template-columns: 220px minmax(320px, 1fr) 300px; } .context-selectors .el-select { width: 190px; } }
 @media (max-width: 1050px) { .context-bar { flex-wrap: wrap; }.device-meta { display: none; }.monitor-grid { grid-template-columns: 220px minmax(380px, 1fr); overflow-x: auto; }.parameter-panel { grid-column: 1 / -1; }.metric-list { display: grid; grid-template-columns: repeat(3, 1fr); max-height: none; }.analysis-grid { grid-template-columns: 1fr; } }
-@media (max-width: 760px) { .page-actions { flex-wrap: wrap; justify-content: flex-end; }.context-bar,.context-selectors { align-items: stretch; flex-direction: column; }.context-selectors label { justify-content: space-between; }.context-selectors .el-select { width: min(68vw, 280px); }.device-meta { display: none; }.summary-grid { grid-template-columns: repeat(2, 1fr); }.monitor-grid { grid-template-columns: minmax(210px, 240px) minmax(380px, 1fr); }.metric-list { grid-template-columns: repeat(2, 1fr); }.command-presets { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .page-actions { flex-wrap: wrap; justify-content: flex-end; }.context-bar,.context-selectors { align-items: stretch; flex-direction: column; }.context-selectors label { justify-content: space-between; }.context-selectors .el-select { width: min(68vw, 280px); }.device-meta { display: none; }.summary-grid { grid-template-columns: repeat(2, 1fr); }.monitor-grid { grid-template-columns: minmax(0, 1fr); overflow: visible; }.parameter-panel { grid-column: auto; }.device-list-scroll { max-height: 180px; }.metric-list { grid-template-columns: repeat(2, 1fr); }.command-presets { grid-template-columns: 1fr; } }
 </style>
