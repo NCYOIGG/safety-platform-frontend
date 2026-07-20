@@ -33,8 +33,6 @@ const statusMap: Record<string, [string, string]> = {
   VALID: ['success', '有效'],
   PENDING: ['info', '待下发'],
   SENT: ['primary', '待回执'],
-  SUCCEEDED: ['success', '已成功'],
-  FAILED: ['danger', '失败'],
   TIMEOUT: ['warning', '已超时'],
 }
 const item = computed(() => statusMap[props.status] || ['info', props.status])
