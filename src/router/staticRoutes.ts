@@ -27,6 +27,12 @@ export const staticRoutes: RouteRecordRaw[] = [
         meta: { title: '综合首页' },
       },
       {
+        path: 'tower-crane/visualization',
+        name: 'TowerCraneVisualization',
+        component: () => import('@/views/tower-crane/TowerCraneVisualizationView.vue'),
+        meta: { title: '塔吊安全预测与3D可视化' },
+      },
+      {
         path: 'profile',
         name: 'Profile',
         component: () => import('@/views/profile/ProfileView.vue'),
@@ -80,6 +86,6 @@ export const staticRoutes: RouteRecordRaw[] = [
     path: '/:pathMatch(.*)*',
     name: 'NotFound',
     component: () => import('@/views/error/NotFoundView.vue'),
-    meta: { title: '页面不存在' },
+    meta: { public: true, title: '页面不存在' },
   },
 ]

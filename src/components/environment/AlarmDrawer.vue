@@ -16,9 +16,11 @@ const actionLoading = ref(false)
 const levelText = computed(() => ({ WARNING: '预警', SERIOUS: '严重', CRITICAL: '紧急' })[props.alarm?.level || 'WARNING'])
 const notificationStatusText: Record<string, string> = { SENT: '发送成功', FAILED: '发送失败', GAVE_UP: '重试终止' }
 const notificationStatusType: Record<string, 'success' | 'warning' | 'danger'> = { SENT: 'success', FAILED: 'warning', GAVE_UP: 'danger' }
+const notificationChannelText: Record<string, string> = { EMAIL: '邮件' }
 
 function formatNotificationStatus(status?: string) { return notificationStatusText[status || ''] || status || '未知' }
 function notificationTagType(status?: string) { return notificationStatusType[status || ''] || 'warning' }
+function formatNotificationChannel(channel?: string) { return notificationChannelText[channel || ''] || channel || '—' }
 function isNotificationFailed(record: EnvironmentNotification) { return record.status === 'FAILED' || record.status === 'GAVE_UP' }
 
 async function loadNotifications() {
@@ -63,7 +65,7 @@ watch(() => props.alarm?.id, loadNotifications)
         <el-tab-pane label="通知记录">
           <el-skeleton v-if="notificationLoading" :rows="4" animated />
           <el-table v-else-if="notifications.length" :data="notifications">
-            <el-table-column prop="channel" label="渠道" />
+            <el-table-column label="渠道"><template #default="scope">{{ formatNotificationChannel(scope.row.channel) }}</template></el-table-column>
             <el-table-column prop="recipient" label="接收人" min-width="160" show-overflow-tooltip />
             <el-table-column label="状态" width="108"><template #default="scope"><el-tag :type="notificationTagType(scope.row.status)" effect="light">{{ formatNotificationStatus(scope.row.status) }}</el-tag></template></el-table-column>
             <el-table-column label="失败原因" min-width="150"><template #default="scope"><el-tooltip v-if="isNotificationFailed(scope.row) && scope.row.failureReason" :content="scope.row.failureReason" placement="top"><span class="failure-reason">{{ scope.row.failureReason }}</span></el-tooltip><span v-else class="muted">—</span></template></el-table-column>
