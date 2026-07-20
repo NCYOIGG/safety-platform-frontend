@@ -107,6 +107,39 @@ function resize() {
   camera.updateProjectionMatrix()
 }
 
+function removeEmbeddedHoistGeometry(mesh: Mesh) {
+  const geometry = mesh.geometry
+  geometry.computeBoundingBox()
+  const bounds = geometry.boundingBox
+  const positions = geometry.getAttribute('position')
+  if (!bounds || !positions) return
+
+  const verticalSpan = bounds.max.z - bounds.min.z
+  if (verticalSpan < 1000) return
+
+  // In this source GLB, local Z points down from the jib. The lowest 80% of
+  // Box069 is the baked rope/hook, while the lattice jib stays near max Z.
+  const cutoffZ = bounds.max.z - verticalSpan * 0.2
+  const sourceIndex = geometry.getIndex()
+  const indexCount = sourceIndex?.count ?? positions.count
+  const retainedIndices: number[] = []
+
+  for (let offset = 0; offset + 2 < indexCount; offset += 3) {
+    const a = sourceIndex?.getX(offset) ?? offset
+    const b = sourceIndex?.getX(offset + 1) ?? offset + 1
+    const c = sourceIndex?.getX(offset + 2) ?? offset + 2
+    if (positions.getZ(a) < cutoffZ || positions.getZ(b) < cutoffZ || positions.getZ(c) < cutoffZ) {
+      continue
+    }
+    retainedIndices.push(a, b, c)
+  }
+
+  if (retainedIndices.length === 0 || retainedIndices.length === indexCount) return
+  geometry.setIndex(retainedIndices)
+  geometry.computeBoundingBox()
+  geometry.computeBoundingSphere()
+}
+
 function createProgrammaticRig() {
   if (!modelRoot || !scene) return false
 
@@ -143,10 +176,9 @@ function createProgrammaticRig() {
   scene.add(trolleyAnchor)
   trolleyAnchor.attach(trolleyMesh)
 
-  // The source cable mesh contains a fixed rope and hook. Hide it so the driven rig is unambiguous.
-  sortedMeshes.slice(1).forEach(({ mesh }) => {
-    mesh.visible = false
-  })
+  // Box069 also contains the long jib mesh. Keep its remaining meshes visible after
+  // extracting the smallest child as the trolley, otherwise the jib disappears.
+  sortedMeshes.slice(1).forEach(({ mesh }) => removeEmbeddedHoistGeometry(mesh))
 
   slewingPivot = new Group()
   slewingPivot.name = 'SlewingPivot_Runtime'
