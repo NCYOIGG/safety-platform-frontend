@@ -27,8 +27,9 @@ const props = withDefaults(
     boomAngle: number
     trolleyPosition: number
     hookHeight: number
+    compact?: boolean
   }>(),
-  { boomAngle: 0, trolleyPosition: 12, hookHeight: 12 },
+  { boomAngle: 0, trolleyPosition: 12, hookHeight: 12, compact: false },
 )
 
 const emit = defineEmits<{
@@ -104,6 +105,7 @@ function resize() {
   renderer.setSize(width, height, false)
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75))
   camera.aspect = width / height
+  camera.fov = props.compact && camera.aspect < 1.05 ? 60 : 42
   camera.updateProjectionMatrix()
 }
 
@@ -369,7 +371,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="viewer-shell">
+  <section class="viewer-shell" :class="{ compact }">
     <div class="viewer-toolbar" aria-label="模型视角工具栏">
       <div class="toolbar-group">
         <button class="viewer-tool" type="button" title="默认视角" @click="resetView">
@@ -432,6 +434,11 @@ onBeforeUnmount(() => {
   min-height: 590px;
   overflow: hidden;
   background: #132238;
+}
+
+.viewer-shell.compact {
+  height: 392px;
+  min-height: 392px;
 }
 
 .viewer-toolbar {
@@ -573,6 +580,23 @@ onBeforeUnmount(() => {
 @media (max-width: 1100px) {
   .viewer-shell {
     min-height: 520px;
+  }
+
+  .viewer-shell.compact {
+    height: 392px;
+    min-height: 392px;
+  }
+}
+
+@media (max-width: 760px) {
+  .viewer-shell.compact {
+    height: 340px;
+    min-height: 340px;
+  }
+
+  .viewer-shell.compact .viewer-toolbar {
+    right: auto;
+    left: 14px;
   }
 }
 </style>

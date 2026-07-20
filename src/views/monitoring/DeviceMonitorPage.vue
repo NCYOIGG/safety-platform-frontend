@@ -8,23 +8,29 @@ import {
   Clock3,
   CloudCog,
   History,
+  Play,
   Radio,
+  RadioTower,
   RefreshCw,
   Send,
   ServerCog,
   ShieldCheck,
+  Square,
   WifiOff,
 } from 'lucide-vue-next'
 import { deviceApi, type Device } from '@/api/resource/device'
 import { deviceTypeApi } from '@/api/resource/deviceType'
 import { siteApi } from '@/api/resource/site'
 import { deviceMonitoringApi } from '@/api/deviceMonitoring'
+import { deviceSimulatorApi, type DeviceSimulatorStatus } from '@/api/deviceSimulator'
 import ChartCard from '@/components/ChartCard/ChartCard.vue'
 import PageHeader from '@/components/PageHeader/PageHeader.vue'
 import StatusTag from '@/components/StatusTag/StatusTag.vue'
 import EmptyState from '@/components/environment/EmptyState.vue'
 import DeviceSchematic from '@/components/device-monitoring/DeviceSchematic.vue'
 import DeviceAlarmDrawer from '@/components/device-monitoring/DeviceAlarmDrawer.vue'
+import TowerCraneLiveViewer from '@/components/device-monitoring/TowerCraneLiveViewer.vue'
+import TowerCranePredictionPanel from '@/components/tower-crane/TowerCranePredictionPanel.vue'
 import { useDeviceMonitoringSocket } from '@/composables/useDeviceMonitoringSocket'
 import {
   DEVICE_MONITOR_CONFIGS,
@@ -70,12 +76,21 @@ const alarmDrawerOpen = ref(false)
 const selectedAlarmId = ref<number>()
 const commandDialogOpen = ref(false)
 const commandLoading = ref(false)
+const simulatorStatus = ref<DeviceSimulatorStatus | null>(null)
+const simulatorLoading = ref(false)
 const selectedPreset = ref<CommandPreset>(config.value.commands[0]!)
 const commandForm = reactive({ commandType: selectedPreset.value.type, parameters: JSON.stringify(selectedPreset.value.parameters, null, 2), timeoutSeconds: 10 })
 let pollTimer: number | undefined
 
 const selectedDevice = computed(() => devices.value.find((device) => device.id === selectedDeviceId.value))
 const latest = computed(() => realtime.value?.latestTelemetry)
+const simulatorRunning = computed(() => simulatorStatus.value?.state === 'RUNNING')
+const simulatorStateText = computed(() => {
+  if (!simulatorStatus.value) return '检查模拟器状态'
+  if (simulatorStatus.value.state === 'RUNNING') return '模拟器运行中'
+  if (simulatorStatus.value.state === 'STOPPED') return '模拟器已停止'
+  return simulatorStatus.value.state === 'ERROR' ? '模拟器状态异常' : '模拟器控制不可用'
+})
 
 function matchingRule(metricCode: string) {
   return rules.value.find((rule) => rule.metricCode === metricCode && rule.deviceId === selectedDeviceId.value)
@@ -168,6 +183,7 @@ async function initialize() {
     deviceTypes.value = typeOptions
     definitions.value = metricOptions
     await loadInitialDevices()
+    if (props.typeCode === 'TOWER_CRANE') await loadSimulatorStatus()
     connectSocket()
   } finally { loading.value = false }
 }
@@ -247,6 +263,40 @@ async function loadDetail() {
 async function refreshRealtime() {
   if (!selectedDeviceId.value) return
   try { realtime.value = await deviceMonitoringApi.realtime(selectedDeviceId.value) } catch { /* request layer reports the error */ }
+}
+
+async function loadSimulatorStatus() {
+  if (props.typeCode !== 'TOWER_CRANE') return
+  try {
+    simulatorStatus.value = await deviceSimulatorApi.status()
+  } catch {
+    simulatorStatus.value = null
+  }
+}
+
+async function toggleSimulator() {
+  if (!simulatorStatus.value?.available || simulatorLoading.value) return
+  simulatorLoading.value = true
+  try {
+    if (simulatorRunning.value) {
+      simulatorStatus.value = await deviceSimulatorApi.stop()
+      ElMessage.success('塔吊数据模拟器已停止')
+    } else {
+      simulatorStatus.value = await deviceSimulatorApi.start({
+        deviceCode: selectedDevice.value?.deviceCode || 'DEV-TC-001',
+        telemetryMs: simulatorStatus.value.telemetryMs || 1000,
+      })
+      ElMessage.success('塔吊数据模拟器已启动')
+    }
+    await loadDetail()
+  } finally {
+    simulatorLoading.value = false
+  }
+}
+
+async function pollUpdates() {
+  await refreshRealtime()
+  if (props.typeCode === 'TOWER_CRANE') await loadSimulatorStatus()
 }
 
 async function reloadAlarms() {
@@ -338,7 +388,7 @@ async function retryCommand(command: DeviceCommand) {
 
 onMounted(() => {
   void initialize()
-  pollTimer = window.setInterval(refreshRealtime, 30000)
+  pollTimer = window.setInterval(() => { void pollUpdates() }, 30000)
 })
 onBeforeUnmount(() => { if (pollTimer) window.clearInterval(pollTimer) })
 </script>
@@ -348,6 +398,24 @@ onBeforeUnmount(() => { if (pollTimer) window.clearInterval(pollTimer) })
     <PageHeader :title="config.title" :description="config.description">
       <div class="page-actions">
         <span class="push-state" :class="{ connected: socketConnected }"><span></span>{{ socketConnected ? '实时推送已连接' : '轮询更新中' }}</span>
+        <template v-if="typeCode === 'TOWER_CRANE'">
+          <span class="simulator-state" :class="simulatorStatus?.state.toLowerCase()" :title="simulatorStatus?.message">
+            <RadioTower :size="14" />{{ simulatorStateText }}
+          </span>
+          <el-button
+            v-if="simulatorStatus?.available"
+            v-permission="'resource:device:update'"
+            :type="simulatorRunning ? 'danger' : 'primary'"
+            plain
+            :loading="simulatorLoading"
+            :disabled="simulatorStatus.state === 'ERROR'"
+            @click="toggleSimulator"
+          >
+            <Square v-if="simulatorRunning" :size="15" />
+            <Play v-else :size="15" />
+            {{ simulatorRunning ? '停止模拟器' : '启动模拟器' }}
+          </el-button>
+        </template>
         <el-button :loading="detailLoading" @click="loadDetail"><RefreshCw :size="16" />刷新</el-button>
         <el-button v-permission="'resource:device:update'" type="primary" :disabled="!selectedDeviceId || realtime?.onlineStatus !== 'ONLINE'" @click="openCommandDialog"><Send :size="16" />下发指令</el-button>
       </div>
@@ -382,7 +450,24 @@ onBeforeUnmount(() => { if (pollTimer) window.clearInterval(pollTimer) })
         </div>
       </aside>
 
-      <DeviceSchematic :config="config" :device-name="realtime?.deviceName || selectedDevice?.deviceName" :device-code="realtime?.deviceCode || selectedDevice?.deviceCode" :online-status="realtime?.onlineStatus || selectedDevice?.onlineStatus" :risk="overallRisk" :last-data-at="realtime?.lastDataAt || latest?.receivedAt" />
+      <TowerCraneLiveViewer
+        v-if="typeCode === 'TOWER_CRANE'"
+        :device-name="realtime?.deviceName || selectedDevice?.deviceName"
+        :device-code="realtime?.deviceCode || selectedDevice?.deviceCode"
+        :online-status="realtime?.onlineStatus || selectedDevice?.onlineStatus"
+        :last-data-at="realtime?.lastDataAt || latest?.receivedAt"
+        :latest="latest"
+        :definitions="definitions"
+      />
+      <DeviceSchematic
+        v-else
+        :config="config"
+        :device-name="realtime?.deviceName || selectedDevice?.deviceName"
+        :device-code="realtime?.deviceCode || selectedDevice?.deviceCode"
+        :online-status="realtime?.onlineStatus || selectedDevice?.onlineStatus"
+        :risk="overallRisk"
+        :last-data-at="realtime?.lastDataAt || latest?.receivedAt"
+      />
 
       <aside class="parameter-panel card">
         <header><div><strong>关键运行参数</strong><span>{{ dateTime(latest?.receivedAt) }}</span></div><StatusTag :status="overallRisk === 'NORMAL' ? 'NORMAL' : overallRisk" /></header>
@@ -411,6 +496,12 @@ onBeforeUnmount(() => { if (pollTimer) window.clearInterval(pollTimer) })
         </dl>
       </article>
     </section>
+
+    <TowerCranePredictionPanel
+      v-if="typeCode === 'TOWER_CRANE' && devices.length"
+      :device-code="selectedDevice?.deviceCode"
+      :telemetry-ready="Boolean(latest)"
+    />
 
     <section v-if="devices.length" class="records card">
       <el-tabs v-model="activeTab">
@@ -471,8 +562,9 @@ onBeforeUnmount(() => { if (pollTimer) window.clearInterval(pollTimer) })
 </template>
 
 <style scoped>
-.page-actions,.context-selectors,.device-meta,.push-state,.tab-label { display: flex; align-items: center; }
+.page-actions,.context-selectors,.device-meta,.push-state,.simulator-state,.tab-label { display: flex; align-items: center; }
 .page-actions { gap: 9px; }.push-state { gap: 6px; margin-right: 2px; color: var(--color-text-secondary); font-size: 12px; }.push-state > span { width: 7px; height: 7px; border-radius: 50%; background: var(--color-offline); }.push-state.connected > span { background: var(--color-success); }.push-state.connected { color: #15803d; }
+.simulator-state { min-height: 28px; gap: 5px; padding: 4px 8px; border: 1px solid var(--color-border); border-radius: 5px; background: #fff; color: var(--color-text-secondary); font-size: 12px; white-space: nowrap; }.simulator-state.running { border-color: #bbf7d0; background: #f0fdf4; color: #15803d; }.simulator-state.error { border-color: #fecaca; background: #fef2f2; color: #dc2626; }.simulator-state.unavailable { color: var(--color-text-muted); }
 .context-bar { min-height: 68px; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 16px; }
 .context-selectors { gap: 16px; }.context-selectors label { display: flex; align-items: center; gap: 8px; color: var(--color-text-secondary); font-size: 13px; }.context-selectors .el-select { width: 230px; }
 .device-meta { gap: 14px; color: var(--color-text-secondary); font-size: 12px; }.device-meta > span + span { padding-left: 14px; border-left: 1px solid var(--color-border); }
@@ -485,5 +577,5 @@ onBeforeUnmount(() => { if (pollTimer) window.clearInterval(pollTimer) })
 .command-target { display: flex; align-items: center; gap: 11px; margin-bottom: 18px; padding: 13px; border: 1px solid var(--color-border); border-radius: 8px; background: #f8fafc; }.command-target > div { flex: 1; }.command-target b,.command-target span { display: block; }.command-target span { margin-top: 3px; color: var(--color-text-secondary); font-size: 12px; }.command-presets { width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }.command-presets button { min-height: 74px; padding: 10px; border: 1px solid var(--color-border); border-radius: 7px; background: #fff; color: inherit; cursor: pointer; text-align: left; }.command-presets button.active { border-color: var(--color-primary); background: #edf5ff; }.command-presets button.dangerous.active { border-color: var(--color-danger); background: #fef2f2; }.command-presets b,.command-presets span { display: block; }.command-presets span { margin-top: 5px; color: var(--color-text-secondary); font-size: 11px; line-height: 1.4; }.field-unit { margin-left: 8px; color: var(--color-text-secondary); font-size: 13px; }
 @media (max-width: 1280px) { .monitor-grid { grid-template-columns: 220px minmax(320px, 1fr) 300px; } .context-selectors .el-select { width: 190px; } }
 @media (max-width: 1050px) { .context-bar { flex-wrap: wrap; }.device-meta { display: none; }.monitor-grid { grid-template-columns: 220px minmax(380px, 1fr); overflow-x: auto; }.parameter-panel { grid-column: 1 / -1; }.metric-list { display: grid; grid-template-columns: repeat(3, 1fr); max-height: none; }.analysis-grid { grid-template-columns: 1fr; } }
-@media (max-width: 760px) { .page-actions { flex-wrap: wrap; justify-content: flex-end; }.context-bar,.context-selectors { align-items: stretch; flex-direction: column; }.context-selectors label { justify-content: space-between; }.context-selectors .el-select { width: min(68vw, 280px); }.device-meta { display: none; }.summary-grid { grid-template-columns: repeat(2, 1fr); }.monitor-grid { grid-template-columns: minmax(210px, 240px) minmax(380px, 1fr); }.metric-list { grid-template-columns: repeat(2, 1fr); }.command-presets { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .page-actions { flex-wrap: wrap; justify-content: flex-end; }.context-bar,.context-selectors { align-items: stretch; flex-direction: column; }.context-selectors label { justify-content: space-between; }.context-selectors .el-select { width: min(68vw, 280px); }.device-meta { display: none; }.summary-grid { grid-template-columns: repeat(2, 1fr); }.monitor-grid { grid-template-columns: minmax(0, 1fr); overflow: visible; }.parameter-panel { grid-column: auto; }.device-list-scroll { max-height: 180px; }.metric-list { grid-template-columns: repeat(2, 1fr); }.command-presets { grid-template-columns: 1fr; } }
 </style>
