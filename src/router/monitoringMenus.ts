@@ -28,7 +28,7 @@ export function augmentMonitoringMenus(items: MenuItem[], canViewDevices: boolea
   if (directory) {
     directory.children = [...(directory.children || []), ...missing].sort((left, right) => left.sortOrder - right.sortOrder)
   } else {
-    result.push({ id: -600, menuName: '设备监测', menuType: 'DIRECTORY', routePath: '/monitoring', icon: 'MonitorCog', sortOrder: 15, visible: true, status: 'ENABLED', cacheable: false, children: missing })
+    result.push({ id: -600, menuName: '设备监测', menuType: 'DIRECTORY', routePath: '/monitoring', icon: 'MonitorCog', sortOrder: 2, visible: true, status: 'ENABLED', cacheable: false, children: missing })
   }
   return result.sort((left, right) => left.sortOrder - right.sortOrder)
 }
