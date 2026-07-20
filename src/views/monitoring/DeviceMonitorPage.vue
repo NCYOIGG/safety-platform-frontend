@@ -26,6 +26,7 @@ import EmptyState from '@/components/environment/EmptyState.vue'
 import DeviceSchematic from '@/components/device-monitoring/DeviceSchematic.vue'
 import DeviceAlarmDrawer from '@/components/device-monitoring/DeviceAlarmDrawer.vue'
 import TowerCraneLiveViewer from '@/components/device-monitoring/TowerCraneLiveViewer.vue'
+import TowerCranePredictionPanel from '@/components/tower-crane/TowerCranePredictionPanel.vue'
 import { useDeviceMonitoringSocket } from '@/composables/useDeviceMonitoringSocket'
 import {
   DEVICE_MONITOR_CONFIGS,
@@ -429,6 +430,12 @@ onBeforeUnmount(() => { if (pollTimer) window.clearInterval(pollTimer) })
         </dl>
       </article>
     </section>
+
+    <TowerCranePredictionPanel
+      v-if="typeCode === 'TOWER_CRANE' && devices.length"
+      :device-code="selectedDevice?.deviceCode"
+      :telemetry-ready="Boolean(latest)"
+    />
 
     <section v-if="devices.length" class="records card">
       <el-tabs v-model="activeTab">
