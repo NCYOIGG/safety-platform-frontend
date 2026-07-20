@@ -30,7 +30,30 @@ const telemetry = {
   },
 }
 
+function prediction(riskLevel: 'WARNING' | 'DANGER') {
+  const danger = riskLevel === 'DANGER'
+  return {
+    deviceId: 'DEV-TC-001',
+    riskLevel,
+    rawRiskLevel: riskLevel,
+    probabilities: danger
+      ? { SAFE: 0.06, WARNING: 0.18, DANGER: 0.76 }
+      : { SAFE: 0.18, WARNING: 0.62, DANGER: 0.2 },
+    riskFactors: [{ feature: 'moment_ratio', deviationScore: 2.47, direction: 'HIGH', method: 'STANDARD_SCORE' }],
+    modelVersion: 'tower-crane-lstm-contract-v1',
+    policyVersion: 'tower-crane-lstm-contract-v1-danger-threshold-v1',
+    telemetryContractVersion: 'tower-crane-contract-v1.0',
+    dangerThreshold: 0.311311,
+    windowStart: '2026-07-20T11:50:00+08:00',
+    windowEnd: '2026-07-20T12:00:00+08:00',
+    sampleCount: 20,
+    samplingIntervalSeconds: 30,
+    predictedAt: danger ? '2026-07-20T12:01:00+08:00' : '2026-07-20T12:00:30+08:00',
+  }
+}
+
 async function prepare(page: Page) {
+  let predictionTriggered = false
   await page.addInitScript(() => sessionStorage.setItem('buildsafe_access_token', 'e2e-token'))
   await page.route('**/api/**', async (route: Route) => {
     const { pathname } = new URL(route.request().url())
@@ -120,6 +143,46 @@ async function prepare(page: Page) {
     if (pathname === '/api/resources/device-commands') {
       return route.fulfill({ json: success(pageResult([])) })
     }
+    if (pathname === '/api/cranes/DEV-TC-001/predictions/history') {
+      const result = prediction(predictionTriggered ? 'DANGER' : 'WARNING')
+      return route.fulfill({
+        json: success(pageResult([{
+          predictionId: predictionTriggered ? 2 : 1,
+          requestId: predictionTriggered ? 'web-triggered' : 'history-1',
+          deviceId: 'DEV-TC-001',
+          status: 'SUCCESS',
+          prediction: result,
+          createdAt: result.predictedAt,
+        }])),
+      })
+    }
+    if (pathname === '/api/cranes/DEV-TC-001/predictions/trends') {
+      return route.fulfill({
+        json: success({
+          deviceId: 'DEV-TC-001',
+          startTime: '2026-07-19T12:00:00+08:00',
+          endTime: '2026-07-20T12:00:00+08:00',
+          bucket: 'HOUR',
+          points: [{
+            bucketStart: '2026-07-20T12:00:00+08:00',
+            predictionCount: 1,
+            averageSafeProbability: 0.18,
+            averageWarningProbability: 0.62,
+            averageDangerProbability: 0.2,
+            maximumDangerProbability: 0.2,
+            dominantRiskLevel: 'WARNING',
+          }],
+          distribution: { SAFE: 0, WARNING: 1, DANGER: 0, successful: 1, failed: 0, total: 1 },
+        }),
+      })
+    }
+    if (pathname === '/api/cranes/DEV-TC-001/predictions/from-telemetry' && route.request().method() === 'POST') {
+      predictionTriggered = true
+      const result = prediction('DANGER')
+      return route.fulfill({
+        json: success({ predictionId: 2, requestId: 'web-triggered', reused: false, prediction: result }),
+      })
+    }
     return route.fulfill({ status: 404, json: { message: `Unhandled E2E route: ${pathname}` } })
   })
 }
@@ -137,25 +200,61 @@ async function expectRenderedCanvas(page: Page, artifactPath: string) {
   expect(bounds.height).toBeLessThan(500)
   expect(bounds.left).toBeGreaterThanOrEqual(0)
   expect(bounds.right).toBeLessThanOrEqual(viewport.width)
-  const composedFrame = await page.screenshot({ path: artifactPath })
-  expect(composedFrame.byteLength).toBeGreaterThan(10_000)
+  const canvasFrame = await canvas.screenshot({ path: artifactPath })
+  const pixels = await page.evaluate(async (dataUrl) => {
+    const image = await createImageBitmap(await (await fetch(dataUrl)).blob())
+    const probe = document.createElement('canvas')
+    probe.width = 64
+    probe.height = 64
+    const context = probe.getContext('2d')!
+    context.drawImage(image, 0, 0, probe.width, probe.height)
+    const data = context.getImageData(0, 0, probe.width, probe.height).data
+    const colors = new Set<string>()
+    let opaquePixels = 0
+    for (let index = 0; index < data.length; index += 4) {
+      if (data[index + 3]! > 0) opaquePixels++
+      colors.add(`${data[index]},${data[index + 1]},${data[index + 2]},${data[index + 3]}`)
+    }
+    return { opaquePixels, uniqueColors: colors.size }
+  }, `data:image/png;base64,${canvasFrame.toString('base64')}`)
+  expect(pixels.opaquePixels).toBeGreaterThan(3000)
+  expect(pixels.uniqueColors).toBeGreaterThan(20)
+  expect(canvasFrame.byteLength).toBeGreaterThan(10_000)
 }
 
-test('塔吊监测加载遥测驱动的非空3D模型', async ({ page }) => {
+test('塔吊监测加载遥测3D模型并展示AI风险预测', async ({ page }) => {
   await prepare(page)
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.goto('/monitoring/tower-cranes')
 
   await expect(page.getByText('实时遥测驱动')).toBeVisible()
   await expect(page.getByRole('button', { name: /回转角度 ROTATION_DEG 72\.00deg/ })).toBeVisible()
+  const predictionPanel = page.locator('.prediction-section')
+  await expect(predictionPanel.getByRole('heading', { name: 'AI 风险预测' })).toBeVisible()
+  await expect(predictionPanel.locator('.risk-verdict strong')).toHaveText('预警')
+  await expect(predictionPanel.locator('.probability-grid strong').filter({ hasText: '62.0%' })).toBeVisible()
+  await expect(predictionPanel.getByText('力矩比')).toBeVisible()
+  await predictionPanel.getByRole('button', { name: '立即预测' }).click()
+  await expect(predictionPanel.locator('.risk-verdict strong')).toHaveText('危险')
+  await expect(predictionPanel.locator('.probability-grid strong').filter({ hasText: '76.0%' })).toBeVisible()
   await expectRenderedCanvas(page, 'test-results/tower-crane-canvas-desktop.png')
   await page.screenshot({ path: 'test-results/tower-crane-monitor-desktop.png', fullPage: true })
 
   await page.setViewportSize({ width: 390, height: 844 })
   const viewer = page.locator('.tower-live')
   await viewer.evaluate((element) => element.scrollIntoView({ block: 'center' }))
-  await page.waitForTimeout(300)
   await expect(viewer).toBeVisible()
   await expectRenderedCanvas(page, 'test-results/tower-crane-canvas-mobile.png')
   await page.screenshot({ path: 'test-results/tower-crane-monitor-mobile.png' })
+  await predictionPanel.evaluate((element) => element.scrollIntoView({ block: 'start' }))
+  await expect(predictionPanel).toBeVisible()
+  const predictionBounds = await predictionPanel.evaluate((element) => {
+    const rect = element.getBoundingClientRect()
+    return { left: rect.left, right: rect.right, width: rect.width }
+  })
+  expect(predictionBounds.left).toBeGreaterThanOrEqual(0)
+  expect(predictionBounds.right).toBeLessThanOrEqual(390)
+  expect(predictionBounds.width).toBeGreaterThan(260)
+  await expect(predictionPanel.locator('.risk-verdict strong')).toHaveText('危险')
+  await page.screenshot({ path: 'test-results/tower-crane-prediction-mobile.png' })
 })
