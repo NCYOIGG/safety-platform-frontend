@@ -33,6 +33,13 @@ const metricLabel = (code: string) => metricText[code as EnvironmentAlarm['metri
 const levelLabel = (value: string) => levelText[value as AlarmLevel] || value
 const statusLabel = (value: string) => statusText[value as AlarmStatus] || value
 
+function applyAlarmData(nextAlarms: EnvironmentAlarm[]) {
+  alarms.value = nextAlarms
+  if (!selected.value) return
+  selected.value = nextAlarms.find(alarm => alarm.id === selected.value?.id) || null
+  drawerOpen.value = Boolean(selected.value)
+}
+
 const filtered = computed(() => alarms.value.filter(alarm => (
   (!level.value || alarm.level === level.value)
   && (!status.value || alarm.status === status.value)
@@ -50,9 +57,9 @@ async function load() {
   loading.value = true
   error.value = false
   try {
-    alarms.value = await environmentApi.alarms(siteId.value)
+    applyAlarmData(await environmentApi.alarms(siteId.value))
   } catch {
-    alarms.value = []
+    applyAlarmData([])
     error.value = true
   } finally {
     loading.value = false
@@ -69,12 +76,12 @@ async function refreshAlarms() {
       if (axios.isAxiosError(evaluateError) && evaluateError.response?.status === 403) {
         ElMessage.warning('当前账号无重新评估权限，已刷新现有报警数据')
       } else {
-        ElMessage.warning('报警重新评估未完成，已刷新现有报警数据')
+        throw evaluateError
       }
     }
-    alarms.value = await environmentApi.alarms(siteId.value)
+    applyAlarmData(await environmentApi.alarms(siteId.value))
   } catch {
-    alarms.value = []
+    applyAlarmData([])
     error.value = true
   } finally {
     loading.value = false
@@ -104,7 +111,7 @@ onMounted(initialize)
 <template>
   <div class="page environment-alert">
     <PageHeader title="环境预警" description="闭环处置施工现场扬尘、噪声等环境超标报警。">
-      <el-button type="primary" :loading="loading" :disabled="!!siteError" @click="refreshAlarms">刷新报警</el-button>
+      <el-button type="primary" :loading="loading" :disabled="loading || !!siteError" @click="refreshAlarms">刷新报警</el-button>
     </PageHeader>
 
     <section class="alarm-summary">
@@ -157,7 +164,7 @@ onMounted(initialize)
         <el-table-column prop="lastTriggeredAt" label="最近触发" min-width="170" />
         <el-table-column label="操作" width="80"><template #default="scope"><el-button link type="primary" @click.stop="show(scope.row)">详情</el-button></template></el-table-column>
       </el-table>
-      <EmptyState v-else-if="!loading" :error="error" :title="error ? '环境报警加载失败' : '暂无触发的环境报警'" description="当前场地已有环境采集数据；当 PM2.5、PM10 或噪声连续超过配置阈值时，系统将自动生成报警。" />
+      <EmptyState v-else-if="!loading" :error="error" :title="error ? '环境报警加载失败' : '暂无触发的环境报警'" description="当前场地已有环境采集数据；当 PM2.5、PM10 或施工噪声连续超过配置阈值时，系统将自动生成报警。" />
     </section>
     <AlarmDrawer v-model:open="drawerOpen" :alarm="selected" @changed="load" />
   </div>
