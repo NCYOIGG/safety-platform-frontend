@@ -179,3 +179,16 @@ git diff --stat
 ```
 
 确认当前分支为 `develop`，并检查所有新增提示、确认框、空状态和错误信息均为中文。
+
+## 11. 高德地图配置
+
+`/dashboard` 使用高德地图 JavaScript API 2.0 展示施工场地定位，场地新增和编辑弹窗支持地图选点、拖动标记、地址定位及逆地理编码。
+
+本地开发在 `.env.local` 中配置：
+
+```text
+VITE_AMAP_KEY=高德Web端Key
+VITE_AMAP_SECURITY_CODE=高德安全密钥
+```
+
+Docker Compose 构建会从同名环境变量向 Vite 构建阶段传递配置；可将配置放在前端目录的 `.env` 中供 Compose 读取。本地 `.env`、`.env.local` 均不会进入 Docker 构建上下文。真实 Key 不要写入 `.env.example` 或提交到仓库。
