@@ -1,5 +1,7 @@
-import request from './request'
-import type { AlarmLevel, AlarmStatus, EnvironmentAlarm, EnvironmentDailyReport, EnvironmentDateQuery, EnvironmentHardwareMaterial, EnvironmentMeasurement, EnvironmentMetricCode, EnvironmentNotification, EnvironmentRule, EnvironmentRulePayload, EnvironmentSimulationResult, EnvironmentStatistic, EnvironmentStatisticsQuery, EnvironmentTrend, EnvironmentWeather, RealtimeEnvironment, SprinklerConfig, SprinklerDevice, SprinklerLink, SprinklerPlan, TrendGranularity } from '@/types/environment'
+import axios from 'axios'
+import request, { tokenStorage } from './request'
+import type { ApiResponse } from '@/types/api'
+import type { AlarmLevel, AlarmStatus, EnvironmentAlarm, EnvironmentDailyReport, EnvironmentDateQuery, EnvironmentHardwareMaterial, EnvironmentMeasurement, EnvironmentMetricCode, EnvironmentNotification, EnvironmentRule, EnvironmentRulePayload, EnvironmentSimulationResult, EnvironmentStatistic, EnvironmentStatisticsQuery, EnvironmentTrend, EnvironmentWeather, RealtimeEnvironment, SprinklerConfig, SprinklerDevice, SprinklerLink, SprinklerLinkPayload, SprinklerPlan, SprinklerPlanPayload, TrendGranularity } from '@/types/environment'
 
 const base = '/api/resources/environment'
 
@@ -17,18 +19,38 @@ export const environmentApi = {
   acknowledgeAlarm: (id: number) => request.post<never, EnvironmentAlarm>(`${base}/alarms/${id}/acknowledgement`),
   closeAlarm: (id: number) => request.post<never, EnvironmentAlarm>(`${base}/alarms/${id}/close`),
   sprinklers: async (siteId: number) => {
-    const views = await request.get<never, Array<{ config: { deviceId: number; siteId: number; status: SprinklerDevice['status']; autoEnabled: boolean }; tasks: unknown[] }>>(`${base}/sprinklers`, { params: { siteId } })
-    return views.map(view => ({ deviceId: view.config.deviceId, siteId: view.config.siteId, status: view.config.status, autoEnabled: view.config.autoEnabled, deviceName: `喷淋设备 ${view.config.deviceId}` }))
+    const views = await request.get<never, Array<{ config: { deviceId: number; deviceName?: string; siteId: number; status: SprinklerDevice['status']; autoEnabled: boolean }; tasks: unknown[] }>>(`${base}/sprinklers`, { params: { siteId } })
+    return views.map(view => ({ deviceId: view.config.deviceId, siteId: view.config.siteId, status: view.config.status, autoEnabled: view.config.autoEnabled, deviceName: view.config.deviceName || `喷淋设备 ${view.config.deviceId}` }))
   },
   updateSprinklerConfig: (data: SprinklerConfig) => request.put<never, SprinklerConfig>(`${base}/sprinklers/config`, data),
   startSprinkler: (deviceId: number) => request.post(`${base}/sprinklers/${deviceId}/start`),
   stopSprinkler: (deviceId: number) => request.post(`${base}/sprinklers/${deviceId}/stop`),
   releaseSprinklerManual: (deviceId: number) => request.post(`${base}/sprinklers/${deviceId}/release-manual`),
   sprinklerLinks: (siteId: number) => request.get<never, SprinklerLink[]>(`${base}/sprinklers/links`, { params: { siteId } }),
-  createSprinklerLink: (data: SprinklerLink) => request.post<never, SprinklerLink>(`${base}/sprinklers/links`, data),
+  createSprinklerLink: (data: SprinklerLinkPayload) => request.post<never, SprinklerLink>(`${base}/sprinklers/links`, {
+    monitorDeviceId: data.environmentDeviceId,
+    sprinklerDeviceId: data.sprinklerDeviceId,
+    enabled: data.enabled,
+  }),
   sprinklerPlans: (siteId: number) => request.get<never, SprinklerPlan[]>(`${base}/sprinklers/plans`, { params: { siteId } }),
-  createSprinklerPlan: (data: SprinklerPlan) => request.post<never, SprinklerPlan>(`${base}/sprinklers/plans`, data),
+  createSprinklerPlan: (data: SprinklerPlanPayload) => request.post<never, SprinklerPlan>(`${base}/sprinklers/plans`, {
+    deviceId: data.sprinklerDeviceId,
+    commandType: data.action,
+    executeTime: data.scheduleTime,
+    enabled: data.enabled,
+  }),
   statistics: (params: EnvironmentStatisticsQuery) => request.get<never, EnvironmentStatistic[]>(`${base}/statistics`, { params }),
+  generateDailyStatistics: async (siteId: number, reportDate: string) => {
+    const token = tokenStorage.get()
+    const response = await axios.post<ApiResponse<unknown>>(`${import.meta.env.VITE_API_BASE_URL || ''}${base}/statistics/generate`, undefined, {
+      params: { siteId, reportDate },
+      withCredentials: true,
+      timeout: 15000,
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    })
+    if (response.data.code !== 0) throw new Error(response.data.message)
+    return response.data.data
+  },
   dailyReports: (siteId: number) => request.get<never, EnvironmentDailyReport[]>(`${base}/daily-reports`, { params: { siteId } }),
   weather: (siteId: number) => request.get<never, EnvironmentWeather>(`${base}/weather`, { params: { siteId } }),
   notifications: (alarmId: number) => request.get<never, EnvironmentNotification[]>(`${base}/notifications`, { params: { alarmId } }),
