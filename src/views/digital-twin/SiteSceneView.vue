@@ -76,7 +76,8 @@ const unplacedDevices = computed(() => devices.value.filter((item) => !placedDev
 const contextAssets = computed(() => assets.value.filter((item) => item.objectType === 'CONTEXT'))
 const deviceObjects = computed(() => workingObjects.value.filter((item) => item.objectType === 'DEVICE'))
 const liveCount = computed(() => deviceObjects.value.filter((item) => hasLiveData(item) && item.device?.onlineStatus === 'ONLINE').length)
-const noDataCount = computed(() => deviceObjects.value.filter((item) => !hasLiveData(item)).length)
+const mockCount = computed(() => deviceObjects.value.filter((item) => !hasLiveData(item) && item.config?.mockData).length)
+const noDataCount = computed(() => deviceObjects.value.filter((item) => !hasLiveData(item) && !item.config?.mockData).length)
 
 function cloneObjects(value: SceneObject[]) {
   return structuredClone(value)
@@ -376,12 +377,13 @@ function hasLiveData(object: SceneObject) {
 function dataState(object: SceneObject) {
   if (!object.device) return 'SCENE'
   if (object.device.enabledStatus !== 'ENABLED') return 'DISABLED'
+  if (!hasLiveData(object) && object.config?.mockData) return 'MOCK'
   if (!hasLiveData(object)) return 'NO_DATA'
   return object.device.onlineStatus
 }
 
 function dataStateText(object: SceneObject) {
-  return ({ SCENE: '场景素材', DISABLED: '已停用', NO_DATA: '仅台账', ONLINE: '实时在线', OFFLINE: '数据中断' })[dataState(object)] || dataState(object)
+  return ({ SCENE: '场景素材', DISABLED: '已停用', MOCK: '模拟运行', NO_DATA: '仅台账', ONLINE: '实时在线', OFFLINE: '数据中断' })[dataState(object)] || dataState(object)
 }
 
 function round(value: number) { return Math.round(value * 100) / 100 }
@@ -412,8 +414,9 @@ onMounted(initialize)
       <div><span>场景版本</span><strong>{{ scene.publishedRevisionNo ? `V${scene.publishedRevisionNo}` : '尚未发布' }}</strong></div>
       <div><span>已布置设备</span><strong>{{ deviceObjects.length }}</strong></div>
       <div><span>实时在线</span><strong class="success">{{ liveCount }}</strong></div>
+      <div><span>模拟运行</span><strong class="mock">{{ mockCount }}</strong></div>
       <div><span>仅有台账</span><strong class="info">{{ noDataCount }}</strong></div>
-      <div class="legend-inline"><i class="green"></i>实时在线<i class="orange"></i>数据中断<i class="blue"></i>仅台账<i class="gray"></i>停用</div>
+      <div class="legend-inline"><i class="green"></i>实时在线<i class="orange"></i>数据中断<i class="purple"></i>模拟数据<i class="blue"></i>仅台账<i class="gray"></i>停用</div>
     </section>
 
     <section v-if="scene" class="workspace card">
@@ -521,14 +524,14 @@ onMounted(initialize)
 <style scoped>
 .digital-twin-page { min-width: 1020px; }
 .header-actions { display: flex; align-items: center; gap: 8px; }.site-select { width: 220px; }
-.scene-summary { min-height: 72px; display: grid; grid-template-columns: repeat(5, minmax(100px, 1fr)) minmax(300px, auto); align-items: center; padding: 12px 18px; gap: 10px; }
-.scene-summary > div:not(.legend-inline) { padding-left: 16px; border-left: 1px solid var(--color-border); }.scene-summary > div:first-child { padding-left: 0; border-left: 0; }.scene-summary span,.scene-summary strong { display: block; }.scene-summary span { color: var(--color-text-secondary); font-size: 11px; }.scene-summary strong { margin-top: 5px; font-size: 15px; }.scene-summary .success { color: #16a34a; }.scene-summary .info { color: #2563eb; }
-.legend-inline { display: flex; align-items: center; justify-content: flex-end; gap: 5px; color: var(--color-text-secondary); font-size: 11px; white-space: nowrap; }.legend-inline i { width: 8px; height: 8px; margin-left: 7px; border-radius: 50%; }.green { background: #22c55e; }.orange { background: #f59e0b; }.blue { background: #3b82f6; }.gray { background: #94a3b8; }
+.scene-summary { min-height: 72px; display: grid; grid-template-columns: repeat(6, minmax(90px, 1fr)) minmax(360px, auto); align-items: center; padding: 12px 18px; gap: 10px; }
+.scene-summary > div:not(.legend-inline) { padding-left: 16px; border-left: 1px solid var(--color-border); }.scene-summary > div:first-child { padding-left: 0; border-left: 0; }.scene-summary span,.scene-summary strong { display: block; }.scene-summary span { color: var(--color-text-secondary); font-size: 11px; }.scene-summary strong { margin-top: 5px; font-size: 15px; }.scene-summary .success { color: #16a34a; }.scene-summary .mock { color: #7c3aed; }.scene-summary .info { color: #2563eb; }
+.legend-inline { display: flex; align-items: center; justify-content: flex-end; gap: 5px; color: var(--color-text-secondary); font-size: 11px; white-space: nowrap; }.legend-inline i { width: 8px; height: 8px; margin-left: 7px; border-radius: 50%; }.green { background: #22c55e; }.orange { background: #f59e0b; }.purple { background: #8b5cf6; }.blue { background: #3b82f6; }.gray { background: #94a3b8; }
 .workspace { display: grid; grid-template-columns: 270px minmax(560px, 1fr) 300px; min-height: 650px; overflow: hidden; }
 .asset-panel,.inspector-panel { min-width: 0; background: #fff; }.asset-panel { border-right: 1px solid var(--color-border); }.inspector-panel { border-left: 1px solid var(--color-border); }
 .asset-panel > header,.inspector-panel > header { min-height: 62px; display: flex; align-items: center; justify-content: space-between; padding: 0 15px; border-bottom: 1px solid var(--color-border); }.asset-panel header span,.inspector-panel header span { display: block; margin-top: 3px; color: var(--color-text-secondary); font-size: 11px; }
 .panel-section-title { display: flex; align-items: center; gap: 6px; padding: 14px 12px 8px; color: #475569; font-size: 12px; font-weight: 600; }.panel-section-title em { min-width: 20px; height: 20px; display: grid; place-items: center; margin-left: auto; border-radius: 10px; color: #1677ff; background: #eaf3ff; font-size: 10px; font-style: normal; }
-.asset-list,.object-list { padding: 5px 8px 10px; }.device-assets { max-height: 290px; overflow: auto; }.context-assets { display: grid; grid-template-columns: 1fr; }.asset-list button,.object-list button { width: 100%; min-height: 56px; display: grid; grid-template-columns: 12px 1fr 18px; align-items: center; gap: 9px; padding: 8px; border: 1px solid transparent; border-radius: 7px; color: inherit; background: transparent; text-align: left; cursor: grab; }.asset-list button:hover,.object-list button:hover,.object-list button.active { border-color: #bdd8fb; background: #f1f7ff; }.asset-list b,.asset-list small,.object-list b,.object-list small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.asset-list b,.object-list b { font-size: 12px; }.asset-list small,.object-list small { margin-top: 3px; color: var(--color-text-secondary); font-size: 10px; }.asset-swatch { width: 10px; height: 34px; border-radius: 4px; }.empty-copy { padding: 16px 8px; color: var(--color-text-muted); font-size: 11px; line-height: 1.6; text-align: center; }.object-list svg.online { color: #22c55e; }.object-list svg.offline { color: #f59e0b; }.object-list svg.no_data { color: #3b82f6; }.object-list svg.disabled { color: #94a3b8; }
+.asset-list,.object-list { padding: 5px 8px 10px; }.device-assets { max-height: 290px; overflow: auto; }.context-assets { display: grid; grid-template-columns: 1fr; }.asset-list button,.object-list button { width: 100%; min-height: 56px; display: grid; grid-template-columns: 12px 1fr 18px; align-items: center; gap: 9px; padding: 8px; border: 1px solid transparent; border-radius: 7px; color: inherit; background: transparent; text-align: left; cursor: grab; }.asset-list button:hover,.object-list button:hover,.object-list button.active { border-color: #bdd8fb; background: #f1f7ff; }.asset-list b,.asset-list small,.object-list b,.object-list small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.asset-list b,.object-list b { font-size: 12px; }.asset-list small,.object-list small { margin-top: 3px; color: var(--color-text-secondary); font-size: 10px; }.asset-swatch { width: 10px; height: 34px; border-radius: 4px; }.empty-copy { padding: 16px 8px; color: var(--color-text-muted); font-size: 11px; line-height: 1.6; text-align: center; }.object-list svg.online { color: #22c55e; }.object-list svg.offline { color: #f59e0b; }.object-list svg.mock { color: #8b5cf6; }.object-list svg.no_data { color: #3b82f6; }.object-list svg.disabled { color: #94a3b8; }
 .canvas-panel { position: relative; min-width: 0; background: #dce8f3; }.canvas-toolbar { position: absolute; z-index: 6; top: 12px; left: 12px; display: flex; padding: 5px; gap: 3px; border: 1px solid rgb(148 163 184 / 38%); border-radius: 7px; background: rgb(255 255 255 / 92%); box-shadow: 0 5px 18px rgb(15 35 58 / 12%); }.canvas-toolbar button { width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 5px; color: #475569; background: transparent; cursor: pointer; }.canvas-toolbar button:hover,.canvas-toolbar button.active { color: #1677ff; background: #eaf3ff; }.canvas-toolbar button:disabled { opacity: .35; cursor: default; }.canvas-toolbar > span { width: 1px; margin: 4px; background: var(--color-border); }
 .selected-identity { display: grid; grid-template-columns: 42px 1fr auto; align-items: center; gap: 9px; padding: 14px; border-bottom: 1px solid var(--color-border); }.selected-identity > span { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 7px; }.selected-identity strong,.selected-identity small { display: block; }.selected-identity strong { font-size: 13px; }.selected-identity small { margin-top: 3px; color: var(--color-text-secondary); font-size: 10px; }
 .object-form,.scene-form { padding: 14px; }.number-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }.number-grid.three { grid-template-columns: repeat(3, 1fr); }.number-grid :deep(.el-input-number) { width: 100%; }.object-toggles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }.inspector-actions { display: grid; padding: 0 14px 14px; gap: 7px; }.help-card { margin: 14px; padding: 13px; color: #375b91; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; }.help-card strong { font-size: 12px; }.help-card p { margin: 7px 0 0; font-size: 11px; line-height: 1.7; }.revision-card { padding: 12px; border: 1px solid var(--color-border); border-radius: 8px; }.revision-card > span { float: right; color: var(--color-text-secondary); font-size: 11px; }.revision-card p { margin: 8px 0; color: var(--color-text-secondary); font-size: 12px; }

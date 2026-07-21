@@ -13,10 +13,21 @@ const assetCodes = [
   'BUILDING_BLOCK',
   'SITE_ZONE',
   'SITE_ROAD',
+  'SITE_FENCE',
+  'SITE_GATE',
+  'OFFICE_BLOCK',
+  'MATERIAL_STACK',
+  'EXCAVATION',
+  'SAFETY_SIGN',
 ]
 
+const deviceCodes = new Set([
+  'TOWER_CRANE', 'CONSTRUCTION_LIFT', 'HIGH_FORMWORK', 'DEEP_PIT',
+  'ENVIRONMENT', 'CAMERA', 'SPRINKLER',
+])
+
 function object(assetCode: string): SceneObject {
-  const context = assetCode.startsWith('SITE_') || assetCode === 'BUILDING_BLOCK'
+  const context = !deviceCodes.has(assetCode)
   const modelAsset: SceneModelAsset = {
     id: assetCodes.indexOf(assetCode) + 1,
     assetCode,
@@ -73,5 +84,21 @@ describe('digital twin scene foundation', () => {
     }
     expect(createStatusRing(deviceObject)).not.toBeNull()
     expect(createStatusRing(object('SITE_ZONE'))).toBeNull()
+  })
+
+  it('marks a bound built-in demonstration device as a simulated runtime object', () => {
+    const deviceObject = object('SPRINKLER')
+    deviceObject.config = { builtInDemo: true, mockData: true }
+    deviceObject.device = {
+      id: 17,
+      deviceCode: 'DEV-DT-SPRINKLER-SZ-001',
+      deviceName: '示范雾炮喷淋 S1',
+      siteId: 1,
+      deviceTypeCode: 'SPRINKLER',
+      deviceTypeName: '喷淋设备',
+      enabledStatus: 'ENABLED',
+      onlineStatus: 'OFFLINE',
+    }
+    expect(createStatusRing(deviceObject)).not.toBeNull()
   })
 })

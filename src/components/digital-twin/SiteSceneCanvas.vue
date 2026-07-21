@@ -1,21 +1,26 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, watch, type ComponentPublicInstance } from 'vue'
 import {
+  ACESFilmicToneMapping,
   AmbientLight,
   Box3,
   BoxHelper,
   Color,
   DirectionalLight,
+  Fog,
   GridHelper,
   Group,
+  HemisphereLight,
   Mesh,
   MeshStandardMaterial,
   OrthographicCamera,
   Object3D,
   PerspectiveCamera,
+  PCFSoftShadowMap,
   PlaneGeometry,
   Raycaster,
   Scene,
+  SRGBColorSpace,
   Vector2,
   Vector3,
   WebGLRenderer,
@@ -68,9 +73,14 @@ function mountHost(element: Element | ComponentPublicInstance | null) {
 function init() {
   if (!host) return
   scene = new Scene()
-  scene.background = new Color('#dce8f3')
+  scene.background = new Color('#d7e8f3')
+  scene.fog = new Fog('#d7e8f3', 210, 560)
   renderer = new WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' })
   renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = PCFSoftShadowMap
+  renderer.outputColorSpace = SRGBColorSpace
+  renderer.toneMapping = ACESFilmicToneMapping
+  renderer.toneMappingExposure = 1.05
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75))
   renderer.domElement.dataset.testid = 'digital-twin-canvas'
   renderer.domElement.addEventListener('pointerdown', selectFromPointer)
@@ -98,7 +108,8 @@ function init() {
   transformHelper = transform.getHelper()
   scene.add(transformHelper)
 
-  scene.add(new AmbientLight('#ffffff', 2.1))
+  scene.add(new AmbientLight('#ffffff', 1.25))
+  scene.add(new HemisphereLight('#dff3ff', '#9c8b6f', 1.35))
   const sun = new DirectionalLight('#ffffff', 3.2)
   sun.position.set(80, 130, 60)
   sun.castShadow = true
@@ -126,7 +137,7 @@ function rebuildGround() {
   const depth = props.sceneConfig.depthM
   ground = new Mesh(
     new PlaneGeometry(width, depth),
-    new MeshStandardMaterial({ color: '#eef4f8', roughness: 0.95, metalness: 0 }),
+    new MeshStandardMaterial({ color: '#d7d1c2', roughness: 0.98, metalness: 0 }),
   )
   ground.name = 'site-ground'
   ground.rotation.x = -Math.PI / 2
@@ -158,7 +169,9 @@ function rebuildObjects() {
     root.scale.set(object.scaleX, object.scaleY, object.scaleZ)
     const ring = createStatusRing(object)
     if (ring) root.add(ring)
-    root.add(createLabel(object.displayName, object.objectKey === props.selectedKey))
+    if (object.config?.showLabel !== false) {
+      root.add(createLabel(object.displayName, object.objectKey === props.selectedKey))
+    }
     root.traverse((child) => { child.userData.objectKey = object.objectKey })
     objectRoot.add(root)
     roots.set(object.objectKey, root)
@@ -379,7 +392,7 @@ function exportPlan() {
   context.fillText(`生成时间：${new Date().toLocaleString('zh-CN', { hour12: false })}`, 54, 1034)
   context.fillText(`场地范围：${props.sceneConfig.widthM}m × ${props.sceneConfig.depthM}m`, 54, 1061)
   context.textAlign = 'right'
-  context.fillText('图例：蓝=未接入实时数据，绿=实时在线，橙=有数据但非在线，灰=停用', 1866, 1048)
+  context.fillText('状态：绿=实时在线，橙=数据中断，紫=内置模拟，蓝=仅台账，灰=停用', 1866, 1048)
   context.textAlign = 'left'
 
   renderer.setSize(previousSize.x, previousSize.y, false)

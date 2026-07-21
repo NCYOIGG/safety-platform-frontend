@@ -19,6 +19,7 @@ const environment = ref<EnvironmentMeasurement>()
 const sprinkler = ref<SprinklerDevice>()
 const camera = ref<CameraStream>()
 const loadError = ref('')
+const mockGeneratedAt = ref('')
 
 const device = computed(() => props.object?.device)
 const typeCode = computed(() => device.value?.deviceTypeCode || '')
@@ -34,8 +35,64 @@ const routeByType: Record<string, string> = {
   CAMERA: '/video/monitor',
 }
 
+type DataRow = [string, unknown]
+
+const mockProfiles: Record<string, DataRow[]> = {
+  TOWER_CRANE: [
+    ['当前吊重', '3.82 t'], ['额定载荷', '8.00 t'], ['起升高度', '31.60 m'],
+    ['工作幅度', '42.30 m'], ['力矩百分比', '68.4 %'], ['回转角度', '126.5°'],
+    ['现场风速', '3.20 m/s'], ['吊钩状态', '稳定运行'],
+  ],
+  CONSTRUCTION_LIFT: [
+    ['吊笼高度', '18.40 m'], ['运行速度', '0.72 m/s'], ['当前载重', '1260 kg'],
+    ['额定载重', '2000 kg'], ['笼内人数', '7 人'], ['门锁状态', '已闭合'],
+    ['倾斜角度', '0.18°'], ['运行方向', '上行'],
+  ],
+  HIGH_FORMWORK: [
+    ['立杆轴力', '18.62 kN'], ['模板沉降', '2.31 mm'], ['水平位移', '1.46 mm'],
+    ['支架倾角', '0.21°'], ['振动速度', '0.84 mm/s'], ['环境温度', '29.6 ℃'],
+    ['预警等级', '正常'],
+  ],
+  DEEP_PIT: [
+    ['围护墙位移', '6.42 mm'], ['地表沉降', '4.18 mm'], ['支撑轴力', '326.5 kN'],
+    ['地下水位', '-3.72 m'], ['坑底隆起', '1.25 mm'], ['裂缝宽度', '0.08 mm'],
+    ['风险等级', '低风险'],
+  ],
+  ENVIRONMENT: [
+    ['PM2.5', '36 μg/m³'], ['PM10', '71 μg/m³'], ['噪声', '62.4 dB'],
+    ['温度', '29.8 ℃'], ['湿度', '68 %'], ['风速', '2.7 m/s'],
+    ['风向', '东南风'], ['空气质量', '良'],
+  ],
+  CAMERA: [
+    ['视频状态', '在线模拟'], ['分辨率', '3840 × 2160'], ['实时帧率', '25 FPS'],
+    ['视频码率', '4.8 Mbps'], ['云台角度', '水平 118° / 俯角 22°'],
+    ['AI 巡检', '安全帽识别已开启'], ['画面质量', '清晰'],
+  ],
+  SPRINKLER: [
+    ['运行状态', '自动喷淋中'], ['管路压力', '0.42 MPa'], ['瞬时流量', '28.6 L/min'],
+    ['水箱余量', '76 %'], ['喷射距离', '24 m'], ['联动指标', 'PM10'],
+    ['本次运行', '06:18'], ['设备模式', '自动'],
+  ],
+}
+
+const mockDataRows = computed<DataRow[]>(() => {
+  if (!props.object?.config?.mockData) return []
+  return mockProfiles[typeCode.value] || []
+})
+
+const hasBusinessData = computed(() => Boolean(
+  (realtime.value?.latestTelemetry?.payload && Object.keys(realtime.value.latestTelemetry.payload).length)
+  || environment.value
+  || sprinkler.value
+  || camera.value,
+))
+
+const isMockData = computed(() => !hasBusinessData.value && mockDataRows.value.length > 0)
+
 const dataRows = computed(() => {
-  if (realtime.value?.latestTelemetry?.payload) return Object.entries(realtime.value.latestTelemetry.payload)
+  if (realtime.value?.latestTelemetry?.payload && Object.keys(realtime.value.latestTelemetry.payload).length) {
+    return Object.entries(realtime.value.latestTelemetry.payload)
+  }
   if (environment.value) return [
     ['PM2.5', `${environment.value.pm25} μg/m³`],
     ['PM10', `${environment.value.pm10} μg/m³`],
@@ -52,16 +109,17 @@ const dataRows = computed(() => {
     ['视频状态', camera.value.streamStatus],
     ['启用状态', camera.value.enabledStatus],
   ]
-  return []
+  return mockDataRows.value
 })
 
 const source = computed(() =>
-  realtime.value?.latestTelemetry?.source || environment.value?.source || (camera.value ? 'VIDEO_STREAM' : '--'),
+  realtime.value?.latestTelemetry?.source || environment.value?.source || (camera.value ? 'VIDEO_STREAM' : undefined)
+    || (isMockData.value ? 'SIMULATED_DEMO' : '--'),
 )
 
 const dataTime = computed(() =>
   realtime.value?.lastDataAt || realtime.value?.latestTelemetry?.receivedAt || environment.value?.collectedAt
-    || camera.value?.lastCheckedAt || device.value?.lastDataAt,
+    || camera.value?.lastCheckedAt || device.value?.lastDataAt || (isMockData.value ? mockGeneratedAt.value : undefined),
 )
 
 function time(value?: string) {
@@ -80,6 +138,7 @@ async function load() {
   sprinkler.value = undefined
   camera.value = undefined
   loadError.value = ''
+  mockGeneratedAt.value = new Date().toISOString()
   if (!props.modelValue || !device.value) return
   loading.value = true
   try {
@@ -95,7 +154,7 @@ async function load() {
         .records.find((item) => item.deviceId === device.value?.id)
     }
   } catch {
-    loadError.value = '暂时无法读取该设备的业务数据，请稍后重试。'
+    if (!props.object?.config?.mockData) loadError.value = '暂时无法读取该设备的业务数据，请稍后重试。'
   } finally {
     loading.value = false
   }
@@ -132,9 +191,16 @@ watch(() => [props.modelValue, props.object?.objectKey], load, { immediate: true
       </section>
 
       <el-alert
-        v-if="device && !device.lastHeartbeatAt && !device.lastDataAt"
+        v-if="device && !device.lastHeartbeatAt && !device.lastDataAt && !isMockData"
         title="当前只有设备台账，尚无心跳或实时采集数据"
         type="info"
+        :closable="false"
+        show-icon
+      />
+      <el-alert
+        v-if="isMockData"
+        title="当前展示内置示范数据，仅用于三维现场交互演示，不代表真实设备采集值"
+        type="success"
         :closable="false"
         show-icon
       />
@@ -144,11 +210,11 @@ watch(() => [props.modelValue, props.object?.objectKey], load, { immediate: true
         <div><MapPin :size="16" /><span>安装位置</span><strong>{{ device?.installLocation || '未登记' }}</strong></div>
         <div><Clock3 :size="16" /><span>最近数据</span><strong>{{ time(dataTime) }}</strong></div>
         <div><Database :size="16" /><span>数据来源</span><strong>{{ source }}</strong></div>
-        <div><TriangleAlert :size="16" /><span>数据说明</span><strong>{{ source === 'HARDWARE_MATERIAL' ? '演示素材' : source === '--' ? '暂无数据' : '业务数据' }}</strong></div>
+        <div><TriangleAlert :size="16" /><span>数据说明</span><strong>{{ isMockData ? '模拟数据' : source === 'HARDWARE_MATERIAL' ? '演示素材' : source === '--' ? '暂无数据' : '业务数据' }}</strong></div>
       </section>
 
       <section class="data-card">
-        <header><strong>最新运行参数</strong><span>{{ dataRows.length }} 项</span></header>
+        <header><strong>最新运行参数</strong><span>{{ isMockData ? '模拟 · ' : '' }}{{ dataRows.length }} 项</span></header>
         <dl v-if="dataRows.length">
           <div v-for="row in dataRows" :key="row[0]">
             <dt>{{ row[0] }}</dt><dd>{{ display(row[1]) }}</dd>
