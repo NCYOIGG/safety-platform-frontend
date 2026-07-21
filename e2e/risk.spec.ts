@@ -84,6 +84,7 @@ async function prepare(page: Page) {
     siteId: 1,
     siteName: '滨江智慧工地一期',
     streamKey: 'test1',
+    sourceMode: 'MANAGED_RTMP',
     playbackUrl: '/hls/test1/index.m3u8',
     enabledStatus: 'ENABLED',
     streamStatus: 'ONLINE',

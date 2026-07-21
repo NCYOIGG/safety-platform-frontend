@@ -9,6 +9,7 @@ const cameras = [
     siteId: 1,
     siteName: '滨江智慧工地一期',
     streamKey: 'test1',
+    sourceMode: 'MANAGED_RTMP',
     playbackUrl: '/hls/test1/index.m3u8',
     enabledStatus: 'ENABLED',
     streamStatus: 'ONLINE',
@@ -26,6 +27,7 @@ const cameras = [
     siteId: 1,
     siteName: '滨江智慧工地一期',
     streamKey: 'yard',
+    sourceMode: 'CUSTOM',
     playbackUrl: '/hls/yard/index.m3u8',
     enabledStatus: 'ENABLED',
     streamStatus: 'OFFLINE',
@@ -43,6 +45,7 @@ const cameras = [
     siteId: 1,
     siteName: '滨江智慧工地一期',
     streamKey: 'tower-crane',
+    sourceMode: 'MANAGED_RTMP',
     playbackUrl: '/hls/tower-crane/index.m3u8',
     enabledStatus: 'ENABLED',
     streamStatus: 'ONLINE',
@@ -60,6 +63,7 @@ const cameras = [
     siteId: 1,
     siteName: '滨江智慧工地一期',
     streamKey: 'foundation-pit',
+    sourceMode: 'CUSTOM',
     playbackUrl: '/hls/foundation-pit/index.m3u8',
     enabledStatus: 'ENABLED',
     streamStatus: 'ONLINE',
@@ -143,6 +147,11 @@ async function fulfillApi(route: Route) {
     })
   }
   if (pathname === '/api/system/menus/current') return route.fulfill({ json: success(menus) })
+  if (pathname === '/api/safety/media/config') {
+    return route.fulfill({
+      json: success({ publishServerUrl: 'rtmp://media.example.com:1935/live' }),
+    })
+  }
   if (pathname === '/api/safety/cameras') {
     return route.fulfill({
       json: success({ records: cameras, total: cameras.length, page: 1, size: 200 }),

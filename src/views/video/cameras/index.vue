@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { nextTick, onMounted, reactive, ref } from 'vue'
-import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
-import { Plus, RadioTower } from 'lucide-vue-next'
+import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
+import { Copy, Plus, RadioTower } from 'lucide-vue-next'
 import PageHeader from '@/components/PageHeader/PageHeader.vue'
 import StatusTag from '@/components/StatusTag/StatusTag.vue'
 import {
   cameraApi,
   type CameraListParams,
+  type CameraSourceMode,
   type CameraStream,
   type EnabledStatus,
   type UpdateCameraRequest,
@@ -21,6 +22,7 @@ defineOptions({ name: 'CameraStreamManagementView' })
 interface CameraForm {
   deviceId?: number
   streamKey: string
+  sourceMode: CameraSourceMode
   sourceUrl: string
   enabledStatus: EnabledStatus
   version?: number
@@ -36,6 +38,14 @@ const saving = ref(false)
 const checkingId = ref<number>()
 const editing = ref<CameraStream>()
 const formRef = ref<FormInstance>()
+const publishServerUrl = ref('')
+const mediaConfigLoading = ref(false)
+const mediaConfigError = ref('')
+
+const sourceModeOptions = [
+  { label: 'OBS 推流', value: 'MANAGED_RTMP' },
+  { label: '自定义视频源', value: 'CUSTOM' },
+] satisfies Array<{ label: string; value: CameraSourceMode }>
 
 const query = reactive<CameraListParams>({
   siteId: undefined,
@@ -48,6 +58,7 @@ const query = reactive<CameraListParams>({
 const form = reactive<CameraForm>({
   deviceId: undefined,
   streamKey: '',
+  sourceMode: 'MANAGED_RTMP',
   sourceUrl: '',
   enabledStatus: 'ENABLED',
   version: undefined,
@@ -67,8 +78,9 @@ const rules: FormRules = {
   sourceUrl: [
     {
       validator: (_rule, value: string, callback) => {
+        if (form.sourceMode !== 'CUSTOM') return callback()
         const sourceUrl = value?.trim()
-        if (editing.value && !sourceUrl) return callback()
+        if (editing.value?.sourceMode === 'CUSTOM' && !sourceUrl) return callback()
         if (!sourceUrl) return callback(new Error('请输入视频源地址'))
         if (!sourceUrlPattern.test(sourceUrl)) {
           return callback(new Error('地址必须使用 RTMP、RTSP、HTTP 或 HTTPS 协议'))
@@ -108,10 +120,39 @@ async function loadOptions() {
     : deviceResult.records.filter((item) => item.deviceTypeName.includes('摄像'))
 }
 
+function isUsablePublishServerUrl(value: string) {
+  const trimmed = value.trim()
+  if (!/^rtmps?:\/\//i.test(trimmed)) return false
+  try {
+    const hostname = new URL(trimmed).hostname.toLowerCase()
+    return hostname !== 'nginx-rtmp' && hostname !== 'host.docker.internal'
+  } catch {
+    return false
+  }
+}
+
+async function loadMediaConfig() {
+  mediaConfigLoading.value = true
+  mediaConfigError.value = ''
+  try {
+    const result = await cameraApi.mediaConfig()
+    if (!isUsablePublishServerUrl(result.publishServerUrl)) {
+      throw new Error('invalid public RTMP address')
+    }
+    publishServerUrl.value = result.publishServerUrl.trim()
+  } catch {
+    publishServerUrl.value = ''
+    mediaConfigError.value = 'OBS 服务器地址加载失败，摄像头列表仍可使用；请稍后重试或联系管理员。'
+  } finally {
+    mediaConfigLoading.value = false
+  }
+}
+
 function resetForm() {
   Object.assign(form, {
     deviceId: undefined,
     streamKey: '',
+    sourceMode: 'MANAGED_RTMP',
     sourceUrl: '',
     enabledStatus: 'ENABLED',
     version: undefined,
@@ -131,6 +172,7 @@ async function openEdit(row: CameraStream) {
   Object.assign(form, {
     deviceId: detail.deviceId,
     streamKey: detail.streamKey,
+    sourceMode: detail.sourceMode,
     sourceUrl: '',
     enabledStatus: detail.enabledStatus,
     version: detail.version,
@@ -143,24 +185,50 @@ async function save() {
   await formRef.value?.validate()
   if (!form.deviceId) return
 
+  const streamKey = form.streamKey.trim()
+  if (
+    editing.value?.sourceMode === 'MANAGED_RTMP' &&
+    form.sourceMode === 'MANAGED_RTMP' &&
+    streamKey !== editing.value.streamKey
+  ) {
+    try {
+      await ElMessageBox.confirm(
+        '修改托管流标识后，需要同步更新 OBS 串流密钥；当前直播和 AI 抽帧会短暂中断。确定保存吗？',
+        '修改串流密钥',
+        {
+          type: 'warning',
+          confirmButtonText: '确认修改',
+          cancelButtonText: '取消',
+        },
+      )
+    } catch {
+      return
+    }
+  }
+
   saving.value = true
   try {
     if (editing.value) {
       const payload: UpdateCameraRequest = {
         deviceId: form.deviceId,
-        streamKey: form.streamKey.trim(),
+        streamKey,
+        sourceMode: form.sourceMode,
         enabledStatus: form.enabledStatus,
         version: form.version ?? editing.value.version,
       }
-      if (form.sourceUrl.trim()) payload.sourceUrl = form.sourceUrl.trim()
+      if (form.sourceMode === 'CUSTOM' && form.sourceUrl.trim()) {
+        payload.sourceUrl = form.sourceUrl.trim()
+      }
       await cameraApi.update(editing.value.id, payload)
     } else {
-      await cameraApi.create({
+      const payload = {
         deviceId: form.deviceId,
-        streamKey: form.streamKey.trim(),
-        sourceUrl: form.sourceUrl.trim(),
+        streamKey,
+        sourceMode: form.sourceMode,
         enabledStatus: form.enabledStatus,
-      })
+        ...(form.sourceMode === 'CUSTOM' ? { sourceUrl: form.sourceUrl.trim() } : {}),
+      }
+      await cameraApi.create(payload)
     }
     dialogVisible.value = false
     ElMessage.success(editing.value ? '摄像头配置已更新' : '摄像头配置已新增')
@@ -168,6 +236,32 @@ async function save() {
   } finally {
     saving.value = false
   }
+}
+
+async function copyValue(value: string, label: string) {
+  if (!value) return
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable')
+    await navigator.clipboard.writeText(value)
+  } catch {
+    const input = document.createElement('textarea')
+    input.value = value
+    input.style.position = 'fixed'
+    input.style.opacity = '0'
+    document.body.appendChild(input)
+    input.select()
+    const copied = document.execCommand('copy')
+    input.remove()
+    if (!copied) {
+      ElMessage.warning(`${label}复制失败，请手动选择复制`)
+      return
+    }
+  }
+  ElMessage.success(`${label}已复制`)
+}
+
+function sourceModeLabel(mode?: CameraSourceMode) {
+  return mode === 'MANAGED_RTMP' ? 'OBS 推流' : '自定义源'
 }
 
 async function checkConnectivity(row: CameraStream) {
@@ -201,7 +295,11 @@ function formatDate(value?: string) {
   return value ? value.replace('T', ' ').slice(0, 19) : '未检测'
 }
 
-onMounted(() => Promise.all([load(), loadOptions()]))
+onMounted(() => {
+  void load()
+  void loadOptions()
+  void loadMediaConfig()
+})
 </script>
 
 <template>
@@ -252,6 +350,13 @@ onMounted(() => Promise.all([load(), loadOptions()]))
         <el-table-column prop="deviceCode" label="设备编号" min-width="120" />
         <el-table-column prop="deviceName" label="摄像头名称" min-width="160" />
         <el-table-column prop="siteName" label="所属场地" min-width="160" />
+        <el-table-column label="接入方式" width="116">
+          <template #default="scope">
+            <el-tag :type="scope.row.sourceMode === 'MANAGED_RTMP' ? 'primary' : 'info'" effect="light">
+              {{ sourceModeLabel(scope.row.sourceMode) }}
+            </el-tag>
+          </template>
+        </el-table-column>
         <el-table-column prop="streamKey" label="流标识" min-width="120" />
         <el-table-column
           prop="playbackUrl"
@@ -307,12 +412,17 @@ onMounted(() => Promise.all([load(), loadOptions()]))
     <el-dialog
       v-model="dialogVisible"
       :title="editing ? '编辑摄像头配置' : '新增摄像头配置'"
-      width="640px"
+      width="680px"
       destroy-on-close
     >
       <el-form ref="formRef" :model="form" :rules="rules" label-width="104px">
         <el-form-item label="摄像头设备" prop="deviceId">
-          <el-select v-model="form.deviceId" filterable class="full-width">
+          <el-select
+            v-model="form.deviceId"
+            data-testid="camera-device-select"
+            filterable
+            class="full-width"
+          >
             <el-option
               v-for="device in cameraDevices"
               :key="device.id"
@@ -321,21 +431,85 @@ onMounted(() => Promise.all([load(), loadOptions()]))
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="流标识" prop="streamKey">
-          <el-input v-model="form.streamKey" maxlength="64" placeholder="例如 test1" />
+        <el-form-item label="接入方式">
+          <el-segmented
+            v-model="form.sourceMode"
+            data-testid="camera-source-mode"
+            :options="sourceModeOptions"
+            class="source-mode-control"
+          />
         </el-form-item>
-        <el-form-item label="视频源地址" prop="sourceUrl">
+        <el-form-item label="流标识" prop="streamKey">
+          <el-input
+            v-model="form.streamKey"
+            data-testid="camera-stream-key"
+            maxlength="64"
+            placeholder="例如 test1"
+          />
+        </el-form-item>
+        <template v-if="form.sourceMode === 'MANAGED_RTMP'">
+          <el-form-item v-if="mediaConfigError" label="OBS 参数">
+            <el-alert
+              :title="mediaConfigError"
+              type="warning"
+              :closable="false"
+              show-icon
+              class="media-config-alert"
+            />
+          </el-form-item>
+          <el-form-item label="OBS 服务器">
+            <el-input
+              :model-value="publishServerUrl"
+              readonly
+              :placeholder="mediaConfigLoading ? '正在加载服务器地址' : '服务器地址暂不可用'"
+            >
+              <template #append>
+                <el-tooltip content="复制 OBS 服务器" placement="top">
+                  <span class="copy-button-wrap">
+                    <el-button
+                      :icon="Copy"
+                      aria-label="复制 OBS 服务器"
+                      :disabled="!publishServerUrl || mediaConfigLoading"
+                      @click="copyValue(publishServerUrl, 'OBS 服务器')"
+                    />
+                  </span>
+                </el-tooltip>
+              </template>
+            </el-input>
+          </el-form-item>
+          <el-form-item label="串流密钥">
+            <el-input :model-value="form.streamKey.trim()" readonly placeholder="请先填写流标识">
+              <template #append>
+                <el-tooltip content="复制串流密钥" placement="top">
+                  <span class="copy-button-wrap">
+                    <el-button
+                      :icon="Copy"
+                      aria-label="复制串流密钥"
+                      :disabled="!form.streamKey.trim()"
+                      @click="copyValue(form.streamKey.trim(), '串流密钥')"
+                    />
+                  </span>
+                </el-tooltip>
+              </template>
+            </el-input>
+            <span class="form-hint">在 OBS 中分别填写服务器地址和串流密钥。</span>
+          </el-form-item>
+        </template>
+        <el-form-item v-else label="视频源地址" prop="sourceUrl">
           <el-input
             v-model="form.sourceUrl"
+            data-testid="camera-source-url"
             type="textarea"
             :rows="3"
             :placeholder="
-              editing
+              editing?.sourceMode === 'CUSTOM'
                 ? '留空表示保留当前地址'
-                : 'rtmp://host.docker.internal:1935/live/test1'
+                : '例如 rtsp://user:password@192.168.1.20/live'
             "
           />
-          <span v-if="editing" class="form-hint">出于安全考虑，系统不回显已保存的完整地址。</span>
+          <span v-if="editing?.sourceMode === 'CUSTOM'" class="form-hint">
+            出于安全考虑，系统不回显已保存的完整地址；留空将保留原地址。
+          </span>
         </el-form-item>
         <el-form-item label="启用状态">
           <el-radio-group v-model="form.enabledStatus">
@@ -377,6 +551,24 @@ onMounted(() => Promise.all([load(), loadOptions()]))
   line-height: 1.5;
 }
 
+.source-mode-control {
+  width: 288px;
+}
+
+.media-config-alert {
+  width: 100%;
+}
+
+.copy-button-wrap {
+  display: inline-flex;
+}
+
+.copy-button-wrap :deep(.el-button) {
+  width: 40px;
+  min-width: 40px;
+  padding: 0;
+}
+
 @media (max-width: 900px) {
   :deep(.page-heading) {
     gap: 16px;
@@ -384,6 +576,10 @@ onMounted(() => Promise.all([load(), loadOptions()]))
 
   :deep(.el-dialog) {
     width: calc(100vw - 32px) !important;
+  }
+
+  .source-mode-control {
+    width: 100%;
   }
 }
 </style>

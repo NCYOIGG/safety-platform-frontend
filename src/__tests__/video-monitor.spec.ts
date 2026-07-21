@@ -35,6 +35,7 @@ function camera(id: number): CameraStream {
     siteId: 1,
     siteName: '滨江智慧工地一期',
     streamKey: `stream-${id}`,
+    sourceMode: 'MANAGED_RTMP',
     playbackUrl: `/hls/stream-${id}/index.m3u8`,
     enabledStatus: 'ENABLED',
     streamStatus: id === 3 ? 'OFFLINE' : 'ONLINE',

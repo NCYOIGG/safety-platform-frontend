@@ -41,6 +41,7 @@ describe('视频监控前端基础', () => {
     const payload = {
       deviceId: 21,
       streamKey: 'test1',
+      sourceMode: 'MANAGED_RTMP' as const,
       enabledStatus: 'ENABLED' as const,
       version: 4,
     }
@@ -56,6 +57,14 @@ describe('视频监控前端基础', () => {
     await cameraApi.playback(8)
 
     expect(requestMock.get).toHaveBeenCalledWith('/api/safety/cameras/8/playback')
+  })
+
+  it('从安全业务接口读取客户端可用的 OBS 发布地址', async () => {
+    requestMock.get.mockResolvedValue({ publishServerUrl: 'rtmp://media.example.com:1935/live' })
+
+    await cameraApi.mediaConfig()
+
+    expect(requestMock.get).toHaveBeenCalledWith('/api/safety/media/config')
   })
 
   it('注册后端菜单提供的两个视频组件路径', () => {
