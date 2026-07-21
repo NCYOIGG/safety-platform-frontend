@@ -6,6 +6,7 @@ const components: Record<string, () => Promise<unknown>> = {
   'system/users/index': () => import('@/views/system/UserManagementView.vue'),
   'system/roles/index': () => import('@/views/system/RoleManagementView.vue'),
   'system/menus/index': () => import('@/views/system/MenuManagementView.vue'),
+  'fine/index': () => import('@/views/fine/FineManagementView.vue'),
   'resource/sites/index': () => import('@/views/resource/SiteManagementView.vue'),
   'resource/device-types/index': () => import('@/views/resource/DeviceTypeManagementView.vue'),
   'resource/devices/index': () => import('@/views/resource/DeviceManagementView.vue'),

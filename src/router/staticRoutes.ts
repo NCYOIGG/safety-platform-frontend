@@ -15,6 +15,12 @@ export const staticRoutes: RouteRecordRaw[] = [
     meta: { public: true, title: '注册' },
   },
   {
+    path: '/fines/payment-result',
+    name: 'FinePaymentResult',
+    component: () => import('@/views/fine/PaymentResultView.vue'),
+    meta: { title: 'Payment Result' },
+  },
+  {
     path: '/',
     name: 'Root',
     component: MainLayout,
