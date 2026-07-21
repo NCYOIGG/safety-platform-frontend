@@ -22,3 +22,18 @@ export function formatDateTime(value?: string) {
 export function formatConfidence(value?: number) {
   return value === undefined ? '—' : `${(value * 100).toFixed(1)}%`
 }
+
+export function formatEventDuration(start?: string, end?: string) {
+  const durationSeconds = Math.max(
+    0,
+    Math.round((new Date(end || '').getTime() - new Date(start || '').getTime()) / 1000),
+  )
+  if (!Number.isFinite(durationSeconds) || durationSeconds === 0) return '瞬时'
+  if (durationSeconds < 60) return `${durationSeconds} 秒`
+  const minutes = Math.floor(durationSeconds / 60)
+  const seconds = durationSeconds % 60
+  if (minutes < 60) return seconds ? `${minutes} 分 ${seconds} 秒` : `${minutes} 分钟`
+  const hours = Math.floor(minutes / 60)
+  const remainingMinutes = minutes % 60
+  return remainingMinutes ? `${hours} 小时 ${remainingMinutes} 分` : `${hours} 小时`
+}

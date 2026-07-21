@@ -4,6 +4,9 @@ import type { PageResult } from '@/types/api'
 export type RiskType = 'NO_HELMET' | 'NO_SAFETY_VEST' | 'NO_MASK' | 'SMOKING' | 'OPEN_FLAME'
 export type EvidenceStatus = 'PENDING_REVIEW' | 'CONFIRMED' | 'FALSE_POSITIVE'
 export type EvidenceImageVariant = 'ORIGINAL' | 'ANNOTATED'
+export type EvidenceSnapshotType = 'FIRST' | 'BEST' | 'LATEST'
+export type EvidenceActivityStatus = 'ACTIVE' | 'ENDED'
+export type EvidenceSubjectKind = 'PERSON' | 'FIRE_SOURCE' | 'REGION'
 
 export interface EvidenceBoundingBox {
   order: number
@@ -24,6 +27,15 @@ export interface EvidenceImage {
   height: number
 }
 
+export interface EvidenceSnapshot {
+  snapshotType: EvidenceSnapshotType
+  detectedAt: string
+  confidence: number
+  originalImage: EvidenceImage
+  annotatedImage?: EvidenceImage
+  boundingBoxes: EvidenceBoundingBox[]
+}
+
 export interface RiskEvidence {
   id: number
   inferenceRecordId: number
@@ -40,6 +52,12 @@ export interface RiskEvidence {
   modelVersion: string
   status: EvidenceStatus
   detectedAt: string
+  occurrenceCount?: number
+  firstDetectedAt?: string
+  lastDetectedAt?: string
+  activityStatus?: EvidenceActivityStatus
+  subjectKind?: EvidenceSubjectKind
+  snapshots?: EvidenceSnapshot[]
   originalImage: EvidenceImage
   annotatedImage?: EvidenceImage
   boundingBoxes: EvidenceBoundingBox[]
@@ -75,9 +93,9 @@ export const evidenceApi = {
   list: (params: EvidenceListParams) =>
     request.get<never, PageResult<RiskEvidence>>('/api/safety/evidence', { params }),
   detail: (id: number) => request.get<never, RiskEvidence>(`/api/safety/evidence/${id}`),
-  image: (id: number, variant: EvidenceImageVariant) =>
+  image: (id: number, variant: EvidenceImageVariant, snapshot?: EvidenceSnapshotType) =>
     request.get<never, Blob>(`/api/safety/evidence/${id}/image`, {
-      params: { variant },
+      params: { variant, ...(snapshot ? { snapshot } : {}) },
       responseType: 'blob',
     }),
   review: (id: number, data: ReviewEvidenceRequest) =>

@@ -8,13 +8,19 @@ import CameraGrid from '@/components/CameraGrid/CameraGrid.vue'
 import type { CameraGridSlot } from '@/components/CameraGrid/types'
 import type { CameraStream, PlaybackInfo } from '@/api/safety/camera'
 import VideoMonitorView from '@/views/video/monitor/index.vue'
+import type { RiskEvidence } from '@/api/safety/evidence'
+import { useAuthStore } from '@/stores/auth'
 
 const cameraApiMock = vi.hoisted(() => ({
   list: vi.fn(),
   playback: vi.fn(),
 }))
+const aiTaskApiMock = vi.hoisted(() => ({ list: vi.fn() }))
+const evidenceApiMock = vi.hoisted(() => ({ list: vi.fn() }))
 
 vi.mock('@/api/safety/camera', () => ({ cameraApi: cameraApiMock }))
+vi.mock('@/api/safety/aiTask', () => ({ aiTaskApi: aiTaskApiMock }))
+vi.mock('@/api/safety/evidence', () => ({ evidenceApi: evidenceApiMock }))
 
 const destroyPlayer = vi.fn<(source: string) => void>()
 const PlayerStub = defineComponent({
@@ -57,6 +63,47 @@ function playback(id: number): PlaybackInfo {
   }
 }
 
+function evidence(overrides: Partial<RiskEvidence> = {}): RiskEvidence {
+  const image = {
+    variant: 'ORIGINAL' as const,
+    url: '/api/safety/evidence/21/image',
+    sha256: 'abc',
+    contentType: 'image/jpeg',
+    sizeBytes: 1024,
+    width: 1280,
+    height: 720,
+  }
+  return {
+    id: 21,
+    inferenceRecordId: 31,
+    inferenceId: 'inf-31',
+    cameraId: 1,
+    deviceId: 101,
+    deviceCode: 'CAM-1',
+    deviceName: '测试摄像头 1',
+    siteId: 1,
+    siteName: '滨江智慧工地一期',
+    riskType: 'SMOKING',
+    confidence: 0.93,
+    targetCount: 1,
+    modelVersion: 'ppe-v1+cigarette-v1+fire-v1',
+    status: 'PENDING_REVIEW',
+    detectedAt: '2026-07-21T10:00:42',
+    occurrenceCount: 12,
+    firstDetectedAt: '2026-07-21T10:00:00',
+    lastDetectedAt: '2026-07-21T10:00:42',
+    activityStatus: 'ACTIVE',
+    subjectKind: 'PERSON',
+    snapshots: [],
+    originalImage: image,
+    boundingBoxes: [],
+    version: 1,
+    createdAt: '2026-07-21T10:00:00',
+    updatedAt: '2026-07-21T10:00:42',
+    ...overrides,
+  }
+}
+
 function deferred<T>() {
   let resolve!: (value: T) => void
   let reject!: (reason?: unknown) => void
@@ -67,8 +114,20 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
-function mountView() {
+function mountView(permissions: string[] = []) {
   const pinia = createPinia()
+  const auth = useAuthStore(pinia)
+  auth.$patch({
+    user: {
+      id: 1,
+      username: 'tester',
+      realName: '测试人员',
+      email: 'tester@example.com',
+      roles: ['SAFETY_MANAGER'],
+      permissions,
+      createdAt: '2026-07-21T09:00:00',
+    },
+  })
   const router = createRouter({ history: createMemoryHistory(), routes: [] })
   return mount(VideoMonitorView, {
     global: {
@@ -96,6 +155,8 @@ describe('视频监控页面', () => {
       size: 200,
     })
     cameraApiMock.playback.mockImplementation((id: number) => Promise.resolve(playback(id)))
+    aiTaskApiMock.list.mockResolvedValue([])
+    evidenceApiMock.list.mockResolvedValue({ records: [evidence()], total: 1, page: 1, size: 6 })
   })
 
   it('向活动画面分配摄像头、聚焦重复项并保留当前画面', async () => {
@@ -151,6 +212,39 @@ describe('视频监控页面', () => {
     expect(slots[1]?.loading).toBe(false)
     expect(wrapper.find('[data-src="/hls/stream-3/index.m3u8"]').exists()).toBe(true)
     expect(wrapper.find('[data-src="/hls/stream-2/index.m3u8"]').exists()).toBe(false)
+
+    wrapper.unmount()
+  })
+
+  it('按聚合事件显示命中次数、事件时段和活动状态', async () => {
+    const wrapper = mountView(['safety:monitor:view', 'safety:evidence:list'])
+    await flushPromises()
+
+    expect(evidenceApiMock.list).toHaveBeenCalledWith({ cameraId: 1, page: 1, size: 6 })
+    const result = wrapper.get('.ai-result-item')
+    expect(result.text()).toContain('现场吸烟')
+    expect(result.text()).toContain('2026-07-21 10:00:00 至 2026-07-21 10:00:42')
+    expect(result.text()).toContain('持续 42 秒')
+    expect(result.text()).toContain('命中 12 次')
+    expect(result.text()).toContain('进行中')
+    expect(result.text()).toContain('匿名人员')
+
+    wrapper.unmount()
+  })
+
+  it('明火聚合事件显示火源主体', async () => {
+    evidenceApiMock.list.mockResolvedValue({
+      records: [evidence({ riskType: 'OPEN_FLAME', subjectKind: 'FIRE_SOURCE' })],
+      total: 1,
+      page: 1,
+      size: 6,
+    })
+    const wrapper = mountView(['safety:monitor:view', 'safety:evidence:list'])
+    await flushPromises()
+
+    const result = wrapper.get('.ai-result-item')
+    expect(result.text()).toContain('明火')
+    expect(result.text()).toContain('火源')
 
     wrapper.unmount()
   })

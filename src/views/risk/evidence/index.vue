@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { Eye, RefreshCw } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
 import { useRoute } from 'vue-router'
@@ -10,16 +10,25 @@ import EvidenceOverlay from '@/components/EvidenceOverlay/EvidenceOverlay.vue'
 import RiskReviewPanel from '@/components/RiskReviewPanel/RiskReviewPanel.vue'
 import {
   evidenceApi,
+  type EvidenceActivityStatus,
   type EvidenceImageVariant,
   type EvidenceListParams,
+  type EvidenceSnapshot,
+  type EvidenceSnapshotType,
   type EvidenceStatus,
+  type EvidenceSubjectKind,
   type RiskEvidence,
   type RiskType,
 } from '@/api/safety/evidence'
 import { cameraApi, type CameraStream } from '@/api/safety/camera'
 import { siteApi } from '@/api/resource/site'
 import type { OptionItem } from '@/types/api'
-import { formatConfidence, formatDateTime, riskTypeLabels } from '@/utils/safetyLabels'
+import {
+  formatConfidence,
+  formatDateTime,
+  formatEventDuration,
+  riskTypeLabels,
+} from '@/utils/safetyLabels'
 
 defineOptions({ name: 'RiskEvidenceView' })
 
@@ -34,6 +43,19 @@ const reviewSaving = ref(false)
 const drawerVisible = ref(false)
 const detail = ref<RiskEvidence>()
 const imageVariant = ref<EvidenceImageVariant>('ORIGINAL')
+const snapshotType = ref<EvidenceSnapshotType>('BEST')
+
+const snapshotLabels: Record<EvidenceSnapshotType, string> = {
+  FIRST: '首帧',
+  BEST: '最佳帧',
+  LATEST: '末帧',
+}
+
+const subjectKindLabels: Record<EvidenceSubjectKind, string> = {
+  PERSON: '匿名人员',
+  FIRE_SOURCE: '火源',
+  REGION: '区域目标',
+}
 
 const query = reactive<EvidenceListParams>({
   cameraId: undefined,
@@ -53,6 +75,83 @@ const statusOptions: Array<{ label: string; value: EvidenceStatus }> = [
   { label: '已确认', value: 'CONFIRMED' },
   { label: '误报', value: 'FALSE_POSITIVE' },
 ]
+
+function evidenceSnapshots(evidence: RiskEvidence): EvidenceSnapshot[] {
+  if (evidence.snapshots?.length) return evidence.snapshots
+  return [
+    {
+      snapshotType: 'BEST',
+      detectedAt: evidence.detectedAt,
+      confidence: evidence.confidence,
+      originalImage: evidence.originalImage,
+      annotatedImage: evidence.annotatedImage,
+      boundingBoxes: evidence.boundingBoxes,
+    },
+  ]
+}
+
+const currentSnapshot = computed(() => {
+  const evidence = detail.value
+  if (!evidence) return undefined
+  const snapshots = evidenceSnapshots(evidence)
+  return snapshots.find((snapshot) => snapshot.snapshotType === snapshotType.value) ?? snapshots[0]
+})
+
+const requestedSnapshotType = computed(() =>
+  detail.value?.snapshots?.length ? currentSnapshot.value?.snapshotType : undefined,
+)
+
+const snapshotOptions = computed(() => {
+  const available = new Set(
+    detail.value ? evidenceSnapshots(detail.value).map((item) => item.snapshotType) : [],
+  )
+  return (Object.entries(snapshotLabels) as Array<[EvidenceSnapshotType, string]>).map(
+    ([value, label]) => ({ value, label, disabled: !available.has(value) }),
+  )
+})
+
+const imageVariantOptions = computed(() => [
+  { label: '目标框视图', value: 'ORIGINAL' },
+  {
+    label: '标注图片',
+    value: 'ANNOTATED',
+    disabled: !currentSnapshot.value?.annotatedImage,
+  },
+])
+
+const currentImage = computed(() => {
+  const snapshot = currentSnapshot.value
+  if (!snapshot) return undefined
+  return imageVariant.value === 'ANNOTATED' && snapshot.annotatedImage
+    ? snapshot.annotatedImage
+    : snapshot.originalImage
+})
+
+function firstDetectedAt(evidence: RiskEvidence) {
+  return evidence.firstDetectedAt || evidence.detectedAt
+}
+
+function lastDetectedAt(evidence: RiskEvidence) {
+  return evidence.lastDetectedAt || evidence.detectedAt
+}
+
+function activityStatus(evidence: RiskEvidence): EvidenceActivityStatus {
+  return evidence.activityStatus || 'ENDED'
+}
+
+function occurrenceCount(evidence: RiskEvidence) {
+  return evidence.occurrenceCount ?? 1
+}
+
+function subjectKindLabel(evidence: RiskEvidence) {
+  const kind =
+    evidence.subjectKind || (evidence.riskType === 'OPEN_FLAME' ? 'FIRE_SOURCE' : 'PERSON')
+  return subjectKindLabels[kind]
+}
+
+function formatDuration(evidence: RiskEvidence) {
+  return formatEventDuration(firstDetectedAt(evidence), lastDetectedAt(evidence))
+}
 
 async function load() {
   loading.value = true
@@ -79,9 +178,14 @@ async function openDetail(id: number) {
   detailLoading.value = true
   detail.value = undefined
   imageVariant.value = 'ORIGINAL'
+  snapshotType.value = 'BEST'
   try {
-    detail.value = await evidenceApi.detail(id)
-    if (!detail.value.annotatedImage) imageVariant.value = 'ORIGINAL'
+    const result = await evidenceApi.detail(id)
+    detail.value = result
+    const snapshots = evidenceSnapshots(result)
+    if (!snapshots.some((snapshot) => snapshot.snapshotType === 'BEST')) {
+      snapshotType.value = snapshots[0]?.snapshotType ?? 'BEST'
+    }
   } finally {
     detailLoading.value = false
   }
@@ -206,22 +310,39 @@ onMounted(async () => {
     <div class="card table-card">
       <div class="table-actions">
         <b>AI 风险证据</b>
-        <span class="muted">共 {{ total }} 条</span>
+        <span class="muted">共 {{ total }} 个聚合事件</span>
       </div>
       <el-table v-loading="loading" :data="rows">
-        <el-table-column label="检测时间" min-width="168">
-          <template #default="scope">{{ formatDateTime(scope.row.detectedAt) }}</template>
+        <el-table-column label="事件时段" min-width="214">
+          <template #default="scope">
+            <div class="event-time-cell">
+              <span>{{ formatDateTime(firstDetectedAt(scope.row)) }}</span>
+              <small v-if="firstDetectedAt(scope.row) !== lastDetectedAt(scope.row)">
+                至 {{ formatDateTime(lastDetectedAt(scope.row)) }} · {{ formatDuration(scope.row) }}
+              </small>
+            </div>
+          </template>
         </el-table-column>
         <el-table-column prop="siteName" label="所属场地" min-width="160" />
         <el-table-column prop="deviceName" label="摄像头" min-width="160" />
         <el-table-column label="风险类型" min-width="130">
           <template #default="scope">{{ riskTypeLabels[scope.row.riskType as RiskType] }}</template>
         </el-table-column>
-        <el-table-column label="置信度" width="104">
+        <el-table-column label="最高置信度" width="112">
           <template #default="scope">{{ formatConfidence(scope.row.confidence) }}</template>
         </el-table-column>
-        <el-table-column prop="targetCount" label="目标数" width="84" align="center" />
-        <el-table-column prop="modelVersion" label="模型版本" min-width="150" show-overflow-tooltip />
+        <el-table-column label="命中次数" width="92" align="center">
+          <template #default="scope">{{ occurrenceCount(scope.row) }}</template>
+        </el-table-column>
+        <el-table-column label="事件状态" width="96">
+          <template #default="scope"><StatusTag :status="activityStatus(scope.row)" /></template>
+        </el-table-column>
+        <el-table-column
+          prop="modelVersion"
+          label="模型版本"
+          min-width="150"
+          show-overflow-tooltip
+        />
         <el-table-column label="复核状态" width="104">
           <template #default="scope"><StatusTag :status="scope.row.status" /></template>
         </el-table-column>
@@ -249,7 +370,7 @@ onMounted(async () => {
       />
     </div>
 
-    <el-drawer v-model="drawerVisible" title="风险证据详情" size="min(760px, 100%)">
+    <el-drawer v-model="drawerVisible" title="风险事件详情" size="min(820px, 100%)">
       <div v-loading="detailLoading" class="evidence-detail">
         <template v-if="detail">
           <div class="detail-toolbar">
@@ -257,59 +378,84 @@ onMounted(async () => {
               <strong>{{ riskTypeLabels[detail.riskType] }}</strong>
               <span>{{ detail.deviceName }} · {{ detail.siteName }}</span>
             </div>
-            <el-segmented
-              v-model="imageVariant"
-              :options="[
-                { label: '目标框视图', value: 'ORIGINAL' },
-                { label: '标注图片', value: 'ANNOTATED', disabled: !detail.annotatedImage },
-              ]"
-            />
+            <div class="snapshot-controls">
+              <el-segmented
+                v-model="snapshotType"
+                :options="snapshotOptions"
+                aria-label="选择事件快照"
+                @change="imageVariant = currentSnapshot?.annotatedImage ? imageVariant : 'ORIGINAL'"
+              />
+              <el-segmented
+                v-model="imageVariant"
+                :options="imageVariantOptions"
+                aria-label="选择证据图片类型"
+              />
+            </div>
           </div>
 
           <ProtectedEvidenceImage
-            :key="`${detail.id}-${imageVariant}`"
+            :key="`${detail.id}-${snapshotType}-${imageVariant}`"
             :evidence-id="detail.id"
             :variant="imageVariant"
+            :snapshot="requestedSnapshotType"
             :alt="`${riskTypeLabels[detail.riskType]}证据图片`"
-            :width="detail.originalImage.width"
-            :height="detail.originalImage.height"
+            :width="currentSnapshot?.originalImage.width || detail.originalImage.width"
+            :height="currentSnapshot?.originalImage.height || detail.originalImage.height"
           >
             <EvidenceOverlay
               v-if="imageVariant === 'ORIGINAL'"
               :risk-type="detail.riskType"
-              :boxes="detail.boundingBoxes"
+              :boxes="currentSnapshot?.boundingBoxes || detail.boundingBoxes"
             />
           </ProtectedEvidenceImage>
 
           <el-descriptions :column="2" border class="evidence-meta">
-            <el-descriptions-item label="检测时间">
-              {{ formatDateTime(detail.detectedAt) }}
+            <el-descriptions-item label="首次发现">
+              {{ formatDateTime(firstDetectedAt(detail)) }}
+            </el-descriptions-item>
+            <el-descriptions-item label="最近发现">
+              {{ formatDateTime(lastDetectedAt(detail)) }}
             </el-descriptions-item>
             <el-descriptions-item label="复核状态">
               <StatusTag :status="detail.status" />
             </el-descriptions-item>
+            <el-descriptions-item label="事件状态">
+              <StatusTag :status="activityStatus(detail)" />
+            </el-descriptions-item>
+            <el-descriptions-item label="命中次数">{{
+              occurrenceCount(detail)
+            }}</el-descriptions-item>
+            <el-descriptions-item label="持续时间">{{
+              formatDuration(detail)
+            }}</el-descriptions-item>
+            <el-descriptions-item label="跟踪主体">
+              {{ subjectKindLabel(detail) }}
+            </el-descriptions-item>
+            <el-descriptions-item label="当前快照">
+              {{ snapshotLabels[snapshotType] }} · {{ formatDateTime(currentSnapshot?.detectedAt) }}
+            </el-descriptions-item>
             <el-descriptions-item label="置信度">
-              {{ formatConfidence(detail.confidence) }}
+              {{ formatConfidence(currentSnapshot?.confidence ?? detail.confidence) }}
             </el-descriptions-item>
             <el-descriptions-item label="目标数量">{{ detail.targetCount }}</el-descriptions-item>
             <el-descriptions-item label="模型版本">{{ detail.modelVersion }}</el-descriptions-item>
             <el-descriptions-item label="推理编号">{{ detail.inferenceId }}</el-descriptions-item>
             <el-descriptions-item label="图片尺寸">
-              {{ detail.originalImage.width }} × {{ detail.originalImage.height }}
+              {{ currentImage?.width || detail.originalImage.width }} ×
+              {{ currentImage?.height || detail.originalImage.height }}
             </el-descriptions-item>
             <el-descriptions-item label="文件大小">
-              {{ (detail.originalImage.sizeBytes / 1024).toFixed(1) }} KB
+              {{ ((currentImage?.sizeBytes || detail.originalImage.sizeBytes) / 1024).toFixed(1) }}
+              KB
             </el-descriptions-item>
             <el-descriptions-item label="SHA-256" :span="2">
-              <span class="hash-value">{{ detail.originalImage.sha256 }}</span>
+              <span class="hash-value">{{
+                currentImage?.sha256 || detail.originalImage.sha256
+              }}</span>
             </el-descriptions-item>
           </el-descriptions>
 
-          <RiskReviewPanel
-            :evidence="detail"
-            :saving="reviewSaving"
-            @review="review"
-          />
+          <RiskReviewPanel :evidence="detail" :saving="reviewSaving" @review="review" />
         </template>
       </div>
     </el-drawer>
@@ -328,6 +474,7 @@ onMounted(async () => {
 
 .evidence-detail {
   min-height: 420px;
+  padding-top: 4px;
 }
 
 .detail-toolbar {
@@ -341,6 +488,25 @@ onMounted(async () => {
 .detail-toolbar strong,
 .detail-toolbar span {
   display: block;
+}
+
+.snapshot-controls {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.event-time-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  line-height: 1.35;
+}
+
+.event-time-cell small {
+  color: var(--color-text-secondary);
+  font-size: 12px;
 }
 
 .detail-toolbar strong {
@@ -366,6 +532,11 @@ onMounted(async () => {
 
 @media (max-width: 760px) {
   .detail-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .snapshot-controls {
     align-items: stretch;
     flex-direction: column;
   }

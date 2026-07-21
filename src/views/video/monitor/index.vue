@@ -6,16 +6,17 @@ import { useRouter } from 'vue-router'
 import PageHeader from '@/components/PageHeader/PageHeader.vue'
 import CameraGrid from '@/components/CameraGrid/CameraGrid.vue'
 import StatusTag from '@/components/StatusTag/StatusTag.vue'
-import type {
-  AiTaskLoadState,
-  CameraGridMode,
-  CameraGridSlot,
-} from '@/components/CameraGrid/types'
+import type { AiTaskLoadState, CameraGridMode, CameraGridSlot } from '@/components/CameraGrid/types'
 import { cameraApi, type CameraStream, type PlaybackInfo } from '@/api/safety/camera'
 import { aiTaskApi, type AiTask } from '@/api/safety/aiTask'
-import { evidenceApi, type RiskEvidence } from '@/api/safety/evidence'
+import { evidenceApi, type EvidenceSubjectKind, type RiskEvidence } from '@/api/safety/evidence'
 import { useAuthStore } from '@/stores/auth'
-import { formatConfidence, formatDateTime, riskTypeLabels } from '@/utils/safetyLabels'
+import {
+  formatConfidence,
+  formatDateTime,
+  formatEventDuration,
+  riskTypeLabels,
+} from '@/utils/safetyLabels'
 
 defineOptions({ name: 'VideoMonitorView' })
 
@@ -50,13 +51,9 @@ const filteredCameras = computed(() => {
 const activeCamera = computed(() => slots[activeSlot.value]?.camera)
 const canViewEvidence = computed(() => auth.hasPermission('safety:evidence:list'))
 const canViewAiTasks = computed(
-  () =>
-    auth.hasPermission('safety:ai-config:view') ||
-    auth.hasPermission('safety:monitor:view'),
+  () => auth.hasPermission('safety:ai-config:view') || auth.hasPermission('safety:monitor:view'),
 )
-const monitorLoading = computed(
-  () => loading.value || aiTaskLoadState.value === 'LOADING',
-)
+const monitorLoading = computed(() => loading.value || aiTaskLoadState.value === 'LOADING')
 let aiRequestSequence = 0
 
 function cameraSlotIndex(cameraId: number) {
@@ -241,6 +238,37 @@ function openEvidence(id: number) {
   void router.push({ path: '/risk/evidence', query: { evidenceId: String(id) } })
 }
 
+function eventStart(item: RiskEvidence) {
+  return item.firstDetectedAt || item.detectedAt
+}
+
+function eventEnd(item: RiskEvidence) {
+  return item.lastDetectedAt || item.detectedAt
+}
+
+function eventRange(item: RiskEvidence) {
+  const start = eventStart(item)
+  const end = eventEnd(item)
+  return start === end
+    ? formatDateTime(start)
+    : `${formatDateTime(start)} 至 ${formatDateTime(end)}`
+}
+
+function eventDuration(item: RiskEvidence) {
+  return formatEventDuration(eventStart(item), eventEnd(item))
+}
+
+const subjectKindLabels: Record<EvidenceSubjectKind, string> = {
+  PERSON: '匿名人员',
+  FIRE_SOURCE: '火源',
+  REGION: '区域目标',
+}
+
+function subjectLabel(item: RiskEvidence) {
+  const kind = item.subjectKind || (item.riskType === 'OPEN_FLAME' ? 'FIRE_SOURCE' : 'PERSON')
+  return subjectKindLabels[kind]
+}
+
 onMounted(loadMonitor)
 watch(() => activeCamera.value?.id, loadAiResults)
 </script>
@@ -370,10 +398,16 @@ watch(() => activeCamera.value?.id, loadAiResults)
             >
               <span class="result-topline">
                 <strong>{{ riskTypeLabels[item.riskType] }}</strong>
-                <StatusTag :status="item.status" />
+                <span class="result-statuses">
+                  <StatusTag :status="item.activityStatus || 'ENDED'" />
+                  <StatusTag :status="item.status" />
+                </span>
               </span>
-              <span>{{ formatDateTime(item.detectedAt) }}</span>
-              <small>置信度 {{ formatConfidence(item.confidence) }} · {{ item.targetCount }} 个目标</small>
+              <span class="result-window">{{ eventRange(item) }}</span>
+              <small>
+                持续 {{ eventDuration(item) }} · 命中 {{ item.occurrenceCount ?? 1 }} 次 ·
+                最高置信度 {{ formatConfidence(item.confidence) }} · {{ subjectLabel(item) }}
+              </small>
             </button>
           </div>
           <div v-else class="ai-empty">
@@ -399,9 +433,9 @@ watch(() => activeCamera.value?.id, loadAiResults)
 
 .monitor-grid {
   display: grid;
-  grid-template-columns: 240px minmax(520px, 1fr) 280px;
+  grid-template-columns: 240px minmax(520px, 1fr) 304px;
   gap: 16px;
-  min-width: 1072px;
+  min-width: 1096px;
   align-items: start;
 }
 
@@ -692,6 +726,18 @@ watch(() => activeCamera.value?.id, loadAiResults)
   font-size: 14px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.result-statuses {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+}
+
+.result-window {
+  line-height: 1.5;
+  white-space: normal !important;
 }
 
 .ai-result-item > span:not(.result-topline),
