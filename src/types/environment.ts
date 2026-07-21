@@ -32,6 +32,8 @@ export interface SprinklerDevice { deviceId: number; deviceName?: string; siteId
 export interface SprinklerConfig { deviceId: number; autoEnabled: boolean; controlMetric: EnvironmentMetricCode; startThreshold: number; stopThreshold: number; stopDelaySeconds: number }
 export interface SprinklerLink { id?: number; siteId?: number; monitorDeviceId: number; sprinklerDeviceId: number; enabled: boolean }
 export interface SprinklerPlan { id?: number; siteId?: number; deviceId: number; commandType: 'START' | 'STOP'; executeTime: string; enabled: boolean; lastExecutedAt?: string }
+export interface SprinklerLinkPayload { environmentDeviceId: number; sprinklerDeviceId: number; enabled: boolean }
+export interface SprinklerPlanPayload { sprinklerDeviceId: number; action: 'START' | 'STOP'; scheduleTime: string; enabled: boolean }
 export interface EnvironmentStatistic { metricCode: EnvironmentMetricCode; time: string; maxValue: number; minValue: number; averageValue: number; sampleCount: number }
 export interface EnvironmentDailyReport { id: number; siteId: number; reportDate: string; summary?: string; createdAt?: string; [key: string]: unknown }
 export interface EnvironmentWeather { temperature: number; humidity: number; windSpeed?: number; windLevel?: string; description?: string; source?: string; cachedAt?: string; degraded?: boolean }

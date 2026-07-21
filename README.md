@@ -43,10 +43,12 @@ curl.exe http://localhost:8080/api/gateway/health
 | 浏览器路径 | 代理目标 |
 | --- | --- |
 | `/api/` | `http://gateway-service:9000` |
-| `/hls/` | `http://host.docker.internal:8068/hls/` |
+| `/hls/` | `http://nginx-rtmp:8068/hls/` |
 | `/health` | 前端容器健康响应 |
 
-`VITE_API_BASE_URL` 必须保持为空，页面只访问同源 `/api`。容器内不能用 `127.0.0.1` 访问宿主机 HLS 服务。
+`VITE_API_BASE_URL` 必须保持为空，页面只访问同源 `/api`。生产 Nginx 使用 Docker DNS 在请求时解析 `nginx-rtmp`，媒体容器暂时不可用不会阻止前端容器启动。查询参数和原始 `/hls/...` 路径会原样转发。
+
+本地运行 `npm run dev` 时，Vite 默认把 `/hls` 转发到 `http://127.0.0.1:8068`；可通过 `VITE_HLS_PROXY_TARGET` 覆盖。该本地代理不用于 Docker 生产容器。
 
 ## 3. 页面与动态菜单
 
@@ -124,9 +126,17 @@ OPEN -> ACKNOWLEDGED -> CLOSED
 
 播放器使用后端返回的相对 `/hls/{streamKey}/index.m3u8` 地址。hls.js 重连间隔为 `1 / 2 / 5 / 10 / 30` 秒，切换画面或卸载组件时必须销毁实例和定时器。
 
+摄像头配置支持两种接入方式：
+
+- `MANAGED_RTMP`：由 OBS 向后端 Compose 中的媒体服务推流。页面从 `/api/safety/media/config` 读取客户端可访问的 OBS 服务器地址，并与 `streamKey` 分开复制；前端不得展示 Docker 内部服务地址。
+- `CUSTOM`：保存 RTSP、RTMP、HTTP 或 HTTPS 视频源。新增时地址必填；编辑时后端不回显凭据，留空表示保留原地址。
+
+前端新增和更新请求始终显式提交 `sourceMode`。托管模式不提交 `sourceUrl`；修改托管流的 `streamKey` 前会提示同步调整 OBS 串流密钥，以及当前直播和 AI 抽帧会短暂中断。
+
 ## 7. API 文件
 
 - `src/api/safety/camera.ts`：摄像头配置、检测和播放地址。
+- `GET /api/safety/media/config`：返回 `{ publishServerUrl }`，供页面展示客户端可访问的 OBS 发布地址。
 - `src/api/safety/aiTask.ts`：AI 任务查询、参数更新和启停控制。
 - `src/api/safety/evidence.ts`：证据列表、详情、Blob 图片和复核。
 - `src/api/safety/alarm.ts`：报警列表、详情、确认和关闭。
@@ -159,12 +169,14 @@ docker compose logs --tail=200 frontend
 ## 9. 联调顺序
 
 1. 确认后端 `ai-service`、`safety-service`、`gateway-service` 健康。
-2. 确认宿主机 Nginx-RTMP 已监听 1935/8068，FFmpeg 或 OBS 正在推流。
+2. 确认后端 Compose 中的 `nginx-rtmp` 健康；演示流可由后端 `demo` profile 启动，真实流由 OBS 推送。
 3. 启动前端容器并登录。
-4. 在摄像头配置页确认 HLS 状态为在线。
+4. 在摄像头配置页复制 OBS 服务器与串流密钥，推流后确认 HLS 状态为在线。
 5. 启动摄像头 AI 任务，等待推理和证据生成。
 6. 在风险证据页复核结果，确认风险后进入风险报警页处理。
 7. 停止推流后确认历史证据与报警仍可查询。
+
+`D:\VideoUtil` 仅作为 Windows 本地替代链路和 OBS 工具包；它与后端媒体容器会竞争 `1935/8068` 端口，同一时间只能启用一套。
 
 开发种子账号为 `admin / Admin@123456`；已有数据库卷若已修改密码，以实际数据为准。
 

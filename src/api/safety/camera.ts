@@ -3,6 +3,7 @@ import type { PageResult } from '@/types/api'
 
 export type EnabledStatus = 'ENABLED' | 'DISABLED'
 export type StreamStatus = 'ONLINE' | 'OFFLINE'
+export type CameraSourceMode = 'MANAGED_RTMP' | 'CUSTOM'
 
 export interface CameraStream {
   id: number
@@ -12,6 +13,7 @@ export interface CameraStream {
   siteId: number
   siteName: string
   streamKey: string
+  sourceMode: CameraSourceMode
   playbackUrl: string
   enabledStatus: EnabledStatus
   streamStatus: StreamStatus
@@ -33,13 +35,15 @@ export interface CameraListParams {
 export interface CreateCameraRequest {
   deviceId: number
   streamKey: string
-  sourceUrl: string
+  sourceMode: CameraSourceMode
+  sourceUrl?: string
   enabledStatus: EnabledStatus
 }
 
 export interface UpdateCameraRequest {
   deviceId: number
   streamKey: string
+  sourceMode: CameraSourceMode
   sourceUrl?: string
   enabledStatus: EnabledStatus
   version: number
@@ -64,6 +68,10 @@ export interface PlaybackInfo {
   streamStatus: StreamStatus
 }
 
+export interface MediaConfig {
+  publishServerUrl: string
+}
+
 export const cameraApi = {
   list: (params: CameraListParams) =>
     request.get<never, PageResult<CameraStream>>('/api/safety/cameras', { params }),
@@ -74,4 +82,5 @@ export const cameraApi = {
     request.put<never, CameraStream>(`/api/safety/cameras/${id}`, data),
   check: (id: number) => request.post<never, ConnectivityResult>(`/api/safety/cameras/${id}/check`),
   playback: (id: number) => request.get<never, PlaybackInfo>(`/api/safety/cameras/${id}/playback`),
+  mediaConfig: () => request.get<never, MediaConfig>('/api/safety/media/config'),
 }

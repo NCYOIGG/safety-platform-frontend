@@ -11,8 +11,6 @@ services:
         VITE_AMAP_SECURITY_CODE: '${VITE_AMAP_SECURITY_CODE:-}'
     ports:
       - '${FRONTEND_PORT:-8080}:80'
-    extra_hosts:
-      - 'host.docker.internal:host-gateway'
     networks:
       - backend
     restart: unless-stopped

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DEVICE_MONITOR_CONFIGS, metricLevel } from '@/config/deviceMonitoring'
+import { createDeviceMonitorModel } from '@/components/digital-twin/sceneModels'
 import { augmentMonitoringMenus } from '@/router/monitoringMenus'
 import type { ThresholdRule } from '@/types/deviceMonitoring'
 
@@ -12,6 +13,16 @@ describe('device monitoring foundation', () => {
       expect(new Set(config.metrics.map((metric) => metric.code)).size).toBe(config.metrics.length)
       expect(config.commands.length).toBeGreaterThanOrEqual(3)
     })
+  })
+
+  it('builds a procedural monitoring model for every supported device type', () => {
+    for (const config of Object.values(DEVICE_MONITOR_CONFIGS)) {
+      const model = createDeviceMonitorModel(config.typeCode, config.accent)
+      expect(model.children.length).toBeGreaterThan(0)
+      expect(model.userData.deviceType).toBe(config.typeCode)
+    }
+    expect(createDeviceMonitorModel('CONSTRUCTION_LIFT', '#13c2c2').getObjectByName('lift-cage')).toBeTruthy()
+    expect(createDeviceMonitorModel('DEEP_PIT', '#f59e0b').getObjectByName('pit-water')).toBeTruthy()
   })
 
   it('uses the highest breached threshold as the metric level', () => {

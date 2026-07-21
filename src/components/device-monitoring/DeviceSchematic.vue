@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { Radio, ShieldCheck, TriangleAlert } from 'lucide-vue-next'
+import { computed, ref } from 'vue'
+import { Radio, RotateCcw, ShieldCheck, TriangleAlert } from 'lucide-vue-next'
+import DeviceModelViewer from '@/components/device-monitoring/DeviceModelViewer.vue'
 import type { DeviceMonitorConfig } from '@/config/deviceMonitoring'
 
 const props = defineProps<{
@@ -10,7 +11,10 @@ const props = defineProps<{
   onlineStatus?: string
   risk: 'NORMAL' | 'WARNING' | 'SERIOUS' | 'CRITICAL'
   lastDataAt?: string
+  telemetry?: Record<string, unknown>
 }>()
+
+const modelViewer = ref<InstanceType<typeof DeviceModelViewer>>()
 
 const riskText = computed(() => {
   if (props.risk === 'CRITICAL') return '危险'
@@ -34,16 +38,17 @@ const riskText = computed(() => {
     </header>
 
     <div class="visual-stage" :style="{ '--accent': config.accent }">
-      <div class="axis axis-x"></div>
-      <div class="axis axis-y"></div>
-      <div class="signal-ring ring-one"></div>
-      <div class="signal-ring ring-two"></div>
-      <div class="equipment-mark">
-        <component :is="config.icon" :size="88" :stroke-width="1.25" />
-      </div>
-      <span class="point point-a"></span>
-      <span class="point point-b"></span>
-      <span class="point point-c"></span>
+      <DeviceModelViewer
+        ref="modelViewer"
+        :type-code="config.typeCode"
+        :accent="config.accent"
+        :online="onlineStatus === 'ONLINE'"
+        :risk="risk"
+        :telemetry="telemetry"
+      />
+      <button class="model-reset" type="button" title="重置视角" aria-label="重置三维模型视角" @click="modelViewer?.resetView()">
+        <RotateCcw :size="16" />
+      </button>
       <div class="device-identity">
         <b>{{ deviceCode || '--' }}</b>
         <span>{{ config.shortName }}监测终端</span>
@@ -71,24 +76,23 @@ const riskText = computed(() => {
 .schematic header strong { display: block; margin-top: 4px; font-size: 16px; }
 .live-state { display: flex; align-items: center; gap: 6px; color: var(--color-offline); font-size: 12px; }
 .live-state.online { color: var(--color-success); }
-.visual-stage { --accent: #1677ff; position: relative; min-height: 330px; display: grid; place-items: center; overflow: hidden; background: #10243d; color: #dbeafe; }
-.visual-stage::before { content: ''; position: absolute; inset: 0; opacity: .38; background-image: linear-gradient(rgba(148, 163, 184, .09) 1px, transparent 1px), linear-gradient(90deg, rgba(148, 163, 184, .09) 1px, transparent 1px); background-size: 28px 28px; }
-.axis { position: absolute; background: color-mix(in srgb, var(--accent) 45%, transparent); }
-.axis-x { width: 78%; height: 1px; }
-.axis-y { width: 1px; height: 74%; }
-.signal-ring { position: absolute; border: 1px solid color-mix(in srgb, var(--accent) 58%, transparent); border-radius: 50%; }
-.ring-one { width: 210px; height: 210px; }
-.ring-two { width: 282px; height: 282px; opacity: .45; }
-.equipment-mark { z-index: 1; width: 148px; height: 148px; display: grid; place-items: center; color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); border-radius: 50%; background: rgba(11, 31, 58, .88); box-shadow: 0 0 36px color-mix(in srgb, var(--accent) 17%, transparent); }
-.point { position: absolute; z-index: 2; width: 8px; height: 8px; border: 2px solid #10243d; border-radius: 50%; background: var(--accent); }
-.point-a { left: 24%; top: 29%; }.point-b { right: 21%; top: 40%; }.point-c { left: 34%; bottom: 20%; }
-.device-identity { position: absolute; z-index: 2; left: 18px; bottom: 16px; }
+.visual-stage { --accent: #1677ff; position: relative; min-height: 360px; overflow: hidden; background-color: #10243d; color: #dbeafe; }
+.visual-stage::before { content: ''; position: absolute; inset: 0; opacity: .34; background-image: linear-gradient(rgba(148, 163, 184, .08) 1px, transparent 1px), linear-gradient(90deg, rgba(148, 163, 184, .08) 1px, transparent 1px); background-size: 28px 28px; pointer-events: none; }
+.model-reset { position: absolute; z-index: 3; top: 12px; right: 12px; width: 32px; height: 32px; display: grid; place-items: center; border: 1px solid rgba(148, 163, 184, .32); border-radius: 6px; color: #c9d8e8; background: rgba(11, 31, 58, .82); cursor: pointer; }
+.model-reset:hover { color: #fff; border-color: color-mix(in srgb, var(--accent) 70%, #fff); }
+.model-reset:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.device-identity { position: absolute; z-index: 2; left: 18px; bottom: 16px; pointer-events: none; text-shadow: 0 1px 5px #07182a; }
 .device-identity b, .device-identity span { display: block; }
-.device-identity b { font-size: 13px; }.device-identity span { margin-top: 3px; color: #93a9c1; font-size: 11px; }
+.device-identity b { font-size: 13px; }.device-identity span { margin-top: 3px; color: #a9bed2; font-size: 11px; }
 .schematic footer { min-height: 62px; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 18px; }
 .schematic footer div { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--color-text-secondary); }
 .schematic footer b { color: var(--color-text-primary); font-weight: 600; }
 .risk-warning footer > div:first-child, .risk-serious footer > div:first-child { color: var(--color-warning); }
 .risk-critical footer > div:first-child { color: var(--color-danger); }
-@media (max-width: 900px) { .visual-stage { min-height: 280px; } }
+@media (max-width: 900px) { .visual-stage { min-height: 320px; } }
+@media (max-width: 600px) {
+  .schematic header { height: auto; min-height: 78px; align-items: flex-start; flex-direction: column; justify-content: center; gap: 7px; padding: 10px 14px; }
+  .schematic footer { min-height: 88px; align-items: stretch; flex-direction: column; justify-content: center; gap: 9px; padding: 10px 14px; }
+  .schematic footer > div:last-child { justify-content: space-between; }
+}
 </style>

@@ -467,6 +467,7 @@ onBeforeUnmount(() => { if (pollTimer) window.clearInterval(pollTimer) })
         :online-status="realtime?.onlineStatus || selectedDevice?.onlineStatus"
         :risk="overallRisk"
         :last-data-at="realtime?.lastDataAt || latest?.receivedAt"
+        :telemetry="latest?.payload"
       />
 
       <aside class="parameter-panel card">

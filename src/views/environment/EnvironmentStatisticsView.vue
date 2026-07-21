@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import axios from 'axios'
 import { computed, onMounted, ref } from 'vue'
 import type { EChartsCoreOption } from 'echarts'
+import { ElMessage } from 'element-plus'
 import { environmentApi } from '@/api/environment'
 import { useEnvironmentSites } from '@/composables/useEnvironmentSites'
 import ChartCard from '@/components/ChartCard/ChartCard.vue'
@@ -34,9 +36,33 @@ const chartOption = computed<EChartsCoreOption>(() => ({
   series: [{ name: '平均值', type: 'line', smooth: true, data: filtered.value.map(item => item.averageValue), areaStyle: { color: 'rgba(22,119,255,.1)' } }, { name: '最大值', type: 'line', smooth: true, data: filtered.value.map(item => item.maxValue) }, { name: '最小值', type: 'line', smooth: true, data: filtered.value.map(item => item.minValue) }],
 }))
 function query() { const [startAt, endAt] = range.value; return { siteId: siteId.value, type: type.value, startAt, endAt } }
-async function loadStatistics() { loading.value = true; statisticsError.value = false; try { statistics.value = await environmentApi.statistics(query()) } catch { statistics.value = []; statisticsError.value = true } finally { loading.value = false } }
+function localReportDate() { const date = new Date(); const pad = (value: number) => String(value).padStart(2, '0'); return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` }
+function selectedReportDate() { return range.value[1]?.slice(0, 10) || localReportDate() }
+async function loadStatistics() {
+  loading.value = true
+  statisticsError.value = false
+  try {
+    if (type.value === 'DAY') {
+      try {
+        await environmentApi.generateDailyStatistics(siteId.value, selectedReportDate())
+        ElMessage.success('已回填当日日统计并刷新数据')
+      } catch (generateError) {
+        if (!(axios.isAxiosError(generateError) && generateError.response?.status === 403)) {
+          ElMessage.error('日统计回填失败，请检查资源服务后重试。')
+          throw generateError
+        }
+      }
+    }
+    statistics.value = await environmentApi.statistics(query())
+  } catch {
+    statistics.value = []
+    statisticsError.value = true
+  } finally {
+    loading.value = false
+  }
+}
 async function loadReports() { reportLoading.value = true; reportsError.value = false; try { reports.value = await environmentApi.dailyReports(siteId.value) } catch { reports.value = []; reportsError.value = true } finally { reportLoading.value = false } }
-async function loadAll() { await Promise.all([loadStatistics(), loadReports()]) }
+async function loadAll() { if (type.value === 'DAY') { await loadStatistics(); await loadReports() } else await Promise.all([loadStatistics(), loadReports()]) }
 async function initialize() { siteId.value = await loadSites(siteId.value); if (!siteError.value) await loadAll() }
 onMounted(initialize)
 </script>
