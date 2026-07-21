@@ -27,6 +27,12 @@ export const staticRoutes: RouteRecordRaw[] = [
         meta: { title: '综合首页' },
       },
       {
+        path: 'digital-twin',
+        name: 'DigitalTwinScene',
+        component: () => import('@/views/digital-twin/SiteSceneView.vue'),
+        meta: { title: '三维现场', permission: 'twin:scene:view' },
+      },
+      {
         path: 'tower-crane/visualization',
         name: 'TowerCraneVisualization',
         component: () => import('@/views/tower-crane/TowerCraneVisualizationView.vue'),

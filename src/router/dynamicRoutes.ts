@@ -9,6 +9,7 @@ const components: Record<string, () => Promise<unknown>> = {
   'resource/sites/index': () => import('@/views/resource/SiteManagementView.vue'),
   'resource/device-types/index': () => import('@/views/resource/DeviceTypeManagementView.vue'),
   'resource/devices/index': () => import('@/views/resource/DeviceManagementView.vue'),
+  'digital-twin/index': () => import('@/views/digital-twin/SiteSceneView.vue'),
   'video/cameras/index': () => import('@/views/video/cameras/index.vue'),
   'video/monitor/index': () => import('@/views/video/monitor/index.vue'),
   'ai/config/index': () => import('@/views/ai/config/index.vue'),
