@@ -14,7 +14,9 @@ import {
   SpriteMaterial,
   TorusGeometry,
 } from 'three'
+import type { MeshStandardMaterialParameters } from 'three'
 import type { SceneObject } from '@/types/digitalTwin'
+import type { DeviceMonitorType } from '@/types/deviceMonitoring'
 
 interface MaterialOptions {
   transparent?: boolean
@@ -25,16 +27,19 @@ interface MaterialOptions {
 }
 
 function material(color: string, options: MaterialOptions = {}) {
-  return new MeshStandardMaterial({
+  const parameters: MeshStandardMaterialParameters = {
     color,
     roughness: options.roughness ?? 0.56,
     metalness: options.metalness ?? 0.12,
-    transparent: options.transparent,
-    opacity: options.opacity,
-    emissive: options.emissive,
-    emissiveIntensity: options.emissive ? 0.55 : 0,
-    side: options.transparent ? DoubleSide : undefined,
-  })
+  }
+  if (options.transparent != null) parameters.transparent = options.transparent
+  if (options.opacity != null) parameters.opacity = options.opacity
+  if (options.emissive) {
+    parameters.emissive = options.emissive
+    parameters.emissiveIntensity = 0.55
+  }
+  if (options.transparent) parameters.side = DoubleSide
+  return new MeshStandardMaterial(parameters)
 }
 
 function box(
@@ -114,12 +119,23 @@ function constructionLift(color: string) {
     box(group, [3.1, 0.13, 0.13], [0, y, 0.7], '#94a3b8')
     box(group, [3.1, 0.13, 0.13], [0, y, -0.7], '#94a3b8')
   }
-  box(group, [4.8, 4.2, 3.8], [0, 8, 0], color)
-  for (const x of [-1.55, -0.5, 0.5, 1.55]) box(group, [0.08, 3.1, 0.08], [x, 8.1, 1.94], '#e2e8f0')
-  box(group, [3.9, 2.2, 0.05], [0, 8.3, 1.96], '#8dd8ff', [0, 0, 0], { transparent: true, opacity: 0.72 })
+  const cage = new Group()
+  cage.name = 'lift-cage'
+  cage.userData.baseY = 8
+  cage.position.y = 8
+  box(cage, [4.8, 4.2, 3.8], [0, 0, 0], color)
+  for (const x of [-1.55, -0.5, 0.5, 1.55]) box(cage, [0.08, 3.1, 0.08], [x, 0.1, 1.94], '#e2e8f0')
+  box(cage, [3.9, 2.2, 0.05], [0, 0.3, 1.96], '#8dd8ff', [0, 0, 0], { transparent: true, opacity: 0.72 })
+  const leftDoor = box(cage, [1.82, 2.8, 0.09], [-0.94, -0.1, 2.02], '#dbeafe', [0, 0, 0], { metalness: 0.34 })
+  leftDoor.name = 'lift-door-left'
+  leftDoor.userData.closedX = -0.94
+  const rightDoor = box(cage, [1.82, 2.8, 0.09], [0.94, -0.1, 2.02], '#dbeafe', [0, 0, 0], { metalness: 0.34 })
+  rightDoor.name = 'lift-door-right'
+  rightDoor.userData.closedX = 0.94
+  group.add(cage)
   box(group, [5.8, 0.48, 4.8], [0, 0.24, 0], '#334155')
-  box(group, [1.2, 0.7, 0.8], [2, 10.45, 0], '#172033')
-  beacon(group, [2, 10.95, 0])
+  box(cage, [1.2, 0.7, 0.8], [2, 2.45, 0], '#172033')
+  beacon(cage, [2, 2.95, 0])
   return group
 }
 
@@ -142,18 +158,39 @@ function highFormwork(color: string) {
 
 function deepPit(color: string) {
   const group = new Group()
-  const well = new Mesh(new CylinderGeometry(1.35, 1.35, 1, 28, 1, true), material('#475569', { metalness: 0.3 }))
-  well.position.y = 0.5
-  group.add(well)
-  cylinder(group, 0.13, 4.2, [0, 2.6, 0], color)
-  box(group, [1.65, 1.2, 0.9], [0, 3.6, 0], color)
-  box(group, [1.2, 0.65, 0.04], [0, 3.65, 0.47], '#0f2942')
-  cylinder(group, 0.05, 1.8, [0, 5.25, 0], '#94a3b8')
-  beacon(group, [0, 6.2, 0], '#fb923c')
-  for (let angle = 0; angle < Math.PI * 2; angle += Math.PI / 4) {
-    cylinder(group, 0.035, 1.2, [Math.cos(angle) * 1.8, 0.7, Math.sin(angle) * 1.8], '#facc15')
+  box(group, [9.6, 0.22, 7.6], [0, -1.85, 0], '#3f2a20')
+  box(group, [9.6, 3.8, 0.35], [0, 0, -3.65], '#64748b')
+  box(group, [9.6, 3.8, 0.35], [0, 0, 3.65], '#64748b')
+  box(group, [0.35, 3.8, 7.6], [-4.65, 0, 0], '#64748b')
+  box(group, [0.35, 3.8, 7.6], [4.65, 0, 0], '#64748b')
+  for (const z of [-2.25, 0, 2.25]) {
+    box(group, [9.1, 0.22, 0.28], [0, 0.85, z], '#94a3b8')
   }
+  for (const x of [-3.8, -1.9, 0, 1.9, 3.8]) {
+    box(group, [0.12, 3.25, 0.12], [x, -0.15, -3.88], color)
+    box(group, [0.12, 3.25, 0.12], [x, -0.15, 3.88], color)
+  }
+  const water = box(group, [8.7, 0.08, 6.7], [0, -1.62, 0], '#38bdf8', [0, 0, 0], { transparent: true, opacity: 0.46, emissive: '#0ea5e9' })
+  water.name = 'pit-water'
+  water.userData.baseY = -1.62
+  cylinder(group, 0.11, 5.1, [3.55, 1.05, 2.75], color)
+  box(group, [1.45, 1.05, 0.78], [3.55, 2.65, 2.75], color)
+  box(group, [1.05, 0.52, 0.04], [3.55, 2.68, 3.16], '#0f2942')
+  beacon(group, [3.55, 3.32, 2.75], '#fb923c')
   return group
+}
+
+export function createDeviceMonitorModel(code: DeviceMonitorType, color: string) {
+  const model = code === 'TOWER_CRANE'
+    ? towerCrane(color)
+    : code === 'CONSTRUCTION_LIFT'
+      ? constructionLift(color)
+      : code === 'HIGH_FORMWORK'
+        ? highFormwork(color)
+        : deepPit(color)
+  model.name = `${code}-monitor-model`
+  model.userData.deviceType = code
+  return model
 }
 
 function environmentStation(color: string) {
