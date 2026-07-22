@@ -1,17 +1,17 @@
 import type { RouteRecordRaw } from 'vue-router'
-import MainLayout from '@/layouts/MainLayout.vue'
+import RootShell from '@/layouts/RootShell.vue'
 
 export const staticRoutes: RouteRecordRaw[] = [
   {
     path: '/login',
     name: 'Login',
-    component: () => import('@/views/auth/LoginView.vue'),
+    component: () => import('@/views/auth/AuthView.vue'),
     meta: { public: true, title: '登录' },
   },
   {
     path: '/register',
     name: 'Register',
-    component: () => import('@/views/auth/RegisterView.vue'),
+    component: () => import('@/views/auth/AuthView.vue'),
     meta: { public: true, title: '注册' },
   },
   {
@@ -23,8 +23,8 @@ export const staticRoutes: RouteRecordRaw[] = [
   {
     path: '/',
     name: 'Root',
-    component: MainLayout,
-    redirect: '/dashboard',
+    component: RootShell,
+    meta: { title: '首页' },
     children: [
       {
         path: 'dashboard',
