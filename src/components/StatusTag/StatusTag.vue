@@ -15,6 +15,8 @@ const statusMap: Record<string, [string, string]> = {
   PENDING_REVIEW: ['warning', '待复核'],
   CONFIRMED: ['danger', '已确认'],
   FALSE_POSITIVE: ['info', '误报'],
+  ACTIVE: ['warning', '进行中'],
+  ENDED: ['info', '已结束'],
   OPEN: ['danger', '待处理'],
   ACKNOWLEDGED: ['warning', '已确认'],
   RECOVERED: ['success', '已恢复'],

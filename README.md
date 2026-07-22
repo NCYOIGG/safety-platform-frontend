@@ -1,6 +1,6 @@
 # BuildSafe 前端协作指南
 
-本仓库是建筑安全智能监控平台的 Vue 3 前端，当前已接入摄像头配置、HLS 实时监控、AI 风险证据、人工复核和风险报警处理。后端 AI 服务使用 Kaggle 10 类工地安全模型，前端只消费后端归一化后的风险契约，不直接解析模型原始类别。
+本仓库是建筑安全智能监控平台的 Vue 3 前端，当前已接入摄像头配置、HLS 实时监控、聚合 AI 风险事件、人工复核和风险报警处理。后端 AI 服务组合 PPE、香烟和烟火三套检测模型，前端只消费后端归一化后的风险契约，不直接解析模型原始类别。
 
 ## 1. 分支与技术栈
 
@@ -73,18 +73,18 @@ curl.exe http://localhost:8080/api/gateway/health
 
 ### AI 任务配置页
 
-`/ai/config` 集中展示每个摄像头的任务启用状态、运行状态、抽帧间隔、抓帧超时、累计帧数、连续失败次数、最后成功时间和错误信息。拥有 `safety:ai-config:update` 权限的用户可以编辑参数，并在中文确认框中启动或停止任务；更新请求始终携带当前 `version`，发生 HTTP 409 时需要刷新后重试。
+`/ai/config` 集中展示每个摄像头的任务启用状态、运行状态、抽帧间隔、抓帧超时、累计帧数、连续失败次数、最后成功时间和错误信息。页面同时维护五类 `ai_risk_rule` 的启停状态和 `0.50` 至 `1.00` 置信度阈值。拥有 `safety:ai-config:update` 权限的用户可以编辑任务和规则，并在中文确认框中启动或停止任务；更新请求始终携带当前 `version`，发生 HTTP 409 时需要刷新后重试。
 
 运行状态包括 `STOPPED`（已停止）、`IDLE`（待命）、`RUNNING`（抽帧中）和 `ERROR`（可重试异常）。默认抽帧间隔为 5 秒，配置范围为 1 至 3600 秒；抓帧超时范围为 500 至 15000 毫秒。
 
 ## 4. AI 风险证据
 
-风险证据页支持按场地、摄像头、风险类型和复核状态筛选。详情抽屉通过鉴权 Blob 接口读取图片，不暴露证据卷路径，并提供两种视图：
+风险证据页支持按场地、摄像头、风险类型和复核状态筛选。列表每行代表同一摄像头、风险类型和匿名人员/火源的一次持续事件，展示首次/最近命中时间、持续时间、命中次数、活动状态和最高置信度。详情抽屉通过鉴权 Blob 接口读取图片，不暴露证据卷路径，并提供 FIRST、BEST、LATEST 三类快照切换；每类快照可查看：
 
 - 原图加归一化目标框覆盖；
 - 后端生成的标注图片。
 
-前端风险契约固定支持以下五类，其中 `NO_MASK` 来自 Kaggle 模型的未佩戴口罩识别，`SMOKING` 继续使用既有补充识别，`OPEN_FLAME` 作为平台协议扩展保留：
+前端风险契约固定支持以下五类。PPE 模型负责前三类；独立香烟模型将关联到附近人员的 `cigarette` 映射为 `SMOKING`；用户指定的 Kaggle 烟火模型只将 `fire` 映射为 `OPEN_FLAME`，`smoke` 仅保留为后端原始观察，不作为前端风险事件展示：
 
 | riskType | 中文名称 |
 | --- | --- |
@@ -94,7 +94,7 @@ curl.exe http://localhost:8080/api/gateway/health
 | `SMOKING` | 现场吸烟 |
 | `OPEN_FLAME` | 现场明火 |
 
-Kaggle 模型中的其他观察类别不在本阶段建立前端 `objects` 列表；证据筛选、目标框、监控结果和报警页面只展示上述统一风险类型。
+证据筛选、目标框、监控结果和报警页面只展示上述统一风险类型。旧接口中的 `detectedAt` 仍表示最近命中时间，缺少聚合字段或快照列表的历史响应继续兼容。
 
 复核状态只允许：
 
@@ -138,6 +138,7 @@ OPEN -> ACKNOWLEDGED -> CLOSED
 - `src/api/safety/camera.ts`：摄像头配置、检测和播放地址。
 - `GET /api/safety/media/config`：返回 `{ publishServerUrl }`，供页面展示客户端可访问的 OBS 发布地址。
 - `src/api/safety/aiTask.ts`：AI 任务查询、参数更新和启停控制。
+- `src/api/safety/riskRule.ts`：风险规则查询、启停和置信度阈值更新。
 - `src/api/safety/evidence.ts`：证据列表、详情、Blob 图片和复核。
 - `src/api/safety/alarm.ts`：报警列表、详情、确认和关闭。
 - `src/api/request.ts`：令牌、刷新、统一错误提示和响应解包。
@@ -150,7 +151,7 @@ OPEN -> ACKNOWLEDGED -> CLOSED
 
 ```text
 npm run type-check
-npm run test:unit -- --run
+npm run test:unit -- --run --maxWorkers=2
 npm run build-only
 ```
 

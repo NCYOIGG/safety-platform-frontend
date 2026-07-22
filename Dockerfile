@@ -10,7 +10,7 @@ ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
 ENV VITE_AMAP_KEY=${VITE_AMAP_KEY}
 ENV VITE_AMAP_SECURITY_CODE=${VITE_AMAP_SECURITY_CODE}
 RUN npm run type-check \
-    && npm run test:unit -- --run \
+    && npm run test:unit -- --run --maxWorkers=2 \
     && npm run build-only
 
 FROM nginx:1.29.0-alpine3.22

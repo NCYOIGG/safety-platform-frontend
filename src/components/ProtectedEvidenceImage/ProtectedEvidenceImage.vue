@@ -1,12 +1,17 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ImageOff, RefreshCw } from 'lucide-vue-next'
-import { evidenceApi, type EvidenceImageVariant } from '@/api/safety/evidence'
+import {
+  evidenceApi,
+  type EvidenceImageVariant,
+  type EvidenceSnapshotType,
+} from '@/api/safety/evidence'
 
 const props = withDefaults(
   defineProps<{
     evidenceId: number
     variant: EvidenceImageVariant
+    snapshot?: EvidenceSnapshotType
     alt: string
     width?: number
     height?: number
@@ -33,7 +38,7 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const blob = await evidenceApi.image(props.evidenceId, props.variant)
+    const blob = await evidenceApi.image(props.evidenceId, props.variant, props.snapshot)
     if (sequence !== requestSequence) return
     objectUrl.value = URL.createObjectURL(blob)
   } catch {
@@ -43,7 +48,7 @@ async function load() {
   }
 }
 
-watch(() => [props.evidenceId, props.variant], load, { immediate: true })
+watch(() => [props.evidenceId, props.variant, props.snapshot], load, { immediate: true })
 onBeforeUnmount(() => {
   requestSequence += 1
   releaseObjectUrl()

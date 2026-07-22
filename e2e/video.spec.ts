@@ -125,6 +125,13 @@ function success(data: unknown) {
   return { code: 0, message: '操作成功', data, traceId: 'e2e-video' }
 }
 
+async function spaNavigate(page: Page, path: string) {
+  await page.evaluate((nextPath) => {
+    window.history.pushState({}, '', nextPath)
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  }, path)
+}
+
 async function fulfillApi(route: Route) {
   const { pathname } = new URL(route.request().url())
   if (pathname === '/api/auth/me') {
@@ -141,6 +148,7 @@ async function fulfillApi(route: Route) {
           'safety:camera:update',
           'safety:camera:check',
           'safety:monitor:view',
+          'safety:evidence:list',
         ],
         createdAt: '2026-07-17T09:00:00',
       }),
@@ -155,6 +163,54 @@ async function fulfillApi(route: Route) {
   if (pathname === '/api/safety/cameras') {
     return route.fulfill({
       json: success({ records: cameras, total: cameras.length, page: 1, size: 200 }),
+    })
+  }
+  if (pathname === '/api/safety/ai/tasks') return route.fulfill({ json: success([]) })
+  if (pathname === '/api/safety/evidence') {
+    return route.fulfill({
+      json: success({
+        records: [
+          {
+            id: 41,
+            inferenceRecordId: 31,
+            inferenceId: 'inference-video-41',
+            cameraId: 1,
+            deviceId: 101,
+            deviceCode: 'CAM-001',
+            deviceName: '一号门入口摄像头',
+            siteId: 1,
+            siteName: '滨江智慧工地一期',
+            riskType: 'SMOKING',
+            confidence: 0.93,
+            targetCount: 1,
+            modelVersion: 'ppe-v1+cigarette-v1+fire-v1',
+            status: 'PENDING_REVIEW',
+            detectedAt: '2026-07-21T10:00:42',
+            occurrenceCount: 12,
+            firstDetectedAt: '2026-07-21T10:00:00',
+            lastDetectedAt: '2026-07-21T10:00:42',
+            activityStatus: 'ACTIVE',
+            subjectKind: 'PERSON',
+            snapshots: [],
+            originalImage: {
+              variant: 'ORIGINAL',
+              url: '/api/safety/evidence/41/image',
+              sha256: 'a'.repeat(64),
+              contentType: 'image/jpeg',
+              sizeBytes: 399169,
+              width: 655,
+              height: 375,
+            },
+            boundingBoxes: [],
+            version: 1,
+            createdAt: '2026-07-21T10:00:00',
+            updatedAt: '2026-07-21T10:00:42',
+          },
+        ],
+        total: 1,
+        page: 1,
+        size: 6,
+      }),
     })
   }
   const playbackMatch = pathname.match(/^\/api\/safety\/cameras\/(\d+)\/playback$/)
@@ -207,12 +263,18 @@ async function fulfillApi(route: Route) {
 async function prepare(page: Page) {
   const playbackRequests: string[] = []
   await page.addInitScript(() => sessionStorage.setItem('buildsafe_access_token', 'e2e-token'))
-  await page.route('**/api/**', async (route) => {
-    const pathname = new URL(route.request().url()).pathname
-    if (/^\/api\/safety\/cameras\/\d+\/playback$/.test(pathname)) playbackRequests.push(pathname)
-    await fulfillApi(route)
-  })
+  await page.route(
+    (url) => url.pathname.startsWith('/api/'),
+    async (route) => {
+      const pathname = new URL(route.request().url()).pathname
+      if (/^\/api\/safety\/cameras\/\d+\/playback$/.test(pathname)) playbackRequests.push(pathname)
+      await fulfillApi(route)
+    },
+  )
   await page.route('**/hls/**', (route) => route.fulfill({ status: 404, body: '未启动' }))
+  await page.goto('/dashboard')
+  await expect(page.getByRole('heading', { name: '综合首页' })).toBeVisible()
+  await expect(page.locator('.el-message')).toHaveCount(0, { timeout: 5000 })
   return { playbackRequests }
 }
 
@@ -226,7 +288,7 @@ test('视频页面在目标桌面宽度保持稳定布局', async ({ page }, tes
     { width: 1024, height: 768 },
   ]) {
     await page.setViewportSize(viewport)
-    await page.goto('/video/monitor')
+    await spaNavigate(page, '/video/monitor')
     await expect(page).not.toHaveTitle('页面不存在 - 建筑安全智能监控平台')
     await expect(page.getByRole('heading', { name: '视频监控' })).toBeVisible()
     await expect(page.getByText('一号门入口摄像头').first()).toBeVisible()
@@ -261,7 +323,7 @@ test('视频页面在目标桌面宽度保持稳定布局', async ({ page }, tes
     }
   }
 
-  await page.goto('/video/cameras')
+  await spaNavigate(page, '/video/cameras')
   await expect(page.getByRole('heading', { name: '摄像头配置' })).toBeVisible()
   await expect(page.getByText('HLS 播放路径')).toBeVisible()
   expect(
@@ -270,13 +332,13 @@ test('视频页面在目标桌面宽度保持稳定布局', async ({ page }, tes
     ),
   ).toBe(false)
 
-  await page.goto('/video/not-a-real-page')
+  await spaNavigate(page, '/video/not-a-real-page')
   await expect(page.getByRole('heading', { name: '页面不存在' })).toBeVisible()
 })
 
 test('四宫格按活动画面切换并避免重复分配', async ({ page }) => {
   const { playbackRequests } = await prepare(page)
-  await page.goto('/video/monitor')
+  await spaNavigate(page, '/video/monitor')
   await expect(page.locator('[data-slot-id="0"]')).toContainText('一号门入口摄像头')
   await page.getByText('四宫格', { exact: true }).click()
 
