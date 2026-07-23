@@ -45,4 +45,23 @@ describe('environment sprinkler API', () => {
 
     expect(requestMock.post).toHaveBeenCalledWith('/api/resources/environment/sprinklers/31/release-manual')
   })
+
+  it('requests dashboard statistics with the current site and time range', async () => {
+    requestMock.get.mockResolvedValue({ siteId: 1, metrics: [], qualityDistribution: [], dailyQuality: [] })
+
+    await environmentApi.dashboard({ siteId: 1, startAt: '2026-07-17T00:00:00', endAt: '2026-07-23T23:59:59' })
+
+    expect(requestMock.get).toHaveBeenCalledWith('/api/resources/environment/dashboard', {
+      params: { siteId: 1, startAt: '2026-07-17T00:00:00', endAt: '2026-07-23T23:59:59' },
+    })
+  })
+
+  it('requests sprinkler execution tasks for the selected site', async () => {
+    requestMock.get.mockResolvedValue([{ id: 9, deviceId: 31, taskType: 'AUTO_STOP_DELAY', status: 'PENDING' }])
+
+    await expect(environmentApi.sprinklerTasks(1)).resolves.toEqual([
+      expect.objectContaining({ taskType: 'AUTO_STOP_DELAY', status: 'PENDING' }),
+    ])
+    expect(requestMock.get).toHaveBeenCalledWith('/api/resources/environment/sprinklers/tasks', { params: { siteId: 1 } })
+  })
 })

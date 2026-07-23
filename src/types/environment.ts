@@ -22,6 +22,11 @@ export interface EnvironmentTrendPoint { time: string; value: number }
 export interface EnvironmentTrend { siteId: number; metricCode: EnvironmentMetricCode; granularity: TrendGranularity; points: EnvironmentTrendPoint[] }
 export interface EnvironmentHardwareMaterial { sequence: number; scene: string; pm25: number; pm10: number; noise: number; temperature: number; humidity: number }
 export interface EnvironmentSimulationResult { siteId: number; generatedCount: number; measurements: EnvironmentMeasurement[] }
+export type EnvironmentQualityLevel = 'EXCELLENT' | 'GOOD' | 'LIGHT_POLLUTION' | 'MODERATE_POLLUTION' | 'HEAVY_POLLUTION' | 'SEVERE_POLLUTION'
+export interface EnvironmentDashboardMetric { metricCode: EnvironmentMetricCode; currentValue: number; minimumValue: number; maximumValue: number; averageValue: number }
+export interface EnvironmentQualityDistribution { qualityLevel: EnvironmentQualityLevel; sampleCount: number }
+export interface EnvironmentDailyQuality { date: string; qualityLevel: EnvironmentQualityLevel; averagePm25: number }
+export interface EnvironmentDashboard { siteId: number; startAt?: string; endAt?: string; metrics: EnvironmentDashboardMetric[]; qualityDistribution: EnvironmentQualityDistribution[]; dailyQuality: EnvironmentDailyQuality[] }
 
 export interface EnvironmentRule { id: number; siteId: number; metricCode: EnvironmentMetricCode; warningValue: number; seriousValue: number; criticalValue: number; continuousCount: number; recoveryCount: number; sprinklerEnabled: boolean; enabled: boolean }
 export type EnvironmentRulePayload = Omit<EnvironmentRule, 'id'>
@@ -39,6 +44,10 @@ export interface SprinklerTaskRecord {
   message?: string
   [key: string]: unknown
 }
+
+export type SprinklerExecutionTaskType = 'MANUAL_START' | 'MANUAL_STOP' | 'AUTO_START' | 'AUTO_STOP_DELAY' | 'SCHEDULE_START' | 'SCHEDULE_STOP'
+export type SprinklerExecutionTaskStatus = 'PENDING' | 'EXECUTED'
+export interface SprinklerExecutionTask { id: number; deviceId: number; alarmId?: number | null; taskType: SprinklerExecutionTaskType; status: SprinklerExecutionTaskStatus; reason?: string | null; scheduledAt?: string | null; executedAt?: string | null }
 
 export interface SprinklerDevice { deviceId: number; deviceName?: string; siteId: number; status: SprinklerStatus; autoEnabled: boolean; updatedAt?: string; tasks?: SprinklerTaskRecord[] }
 export interface SprinklerConfig { deviceId: number; autoEnabled: boolean; controlMetric: EnvironmentMetricCode; startThreshold: number; stopThreshold: number; stopDelaySeconds: number }

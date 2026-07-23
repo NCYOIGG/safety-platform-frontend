@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { environmentApi } from '@/api/environment'
 import { deviceApi, type Device } from '@/api/resource/device'
@@ -8,19 +9,22 @@ import { useEnvironmentSites } from '@/composables/useEnvironmentSites'
 import PageHeader from '@/components/PageHeader/PageHeader.vue'
 import StatusTag from '@/components/StatusTag/StatusTag.vue'
 import EmptyState from '@/components/environment/EmptyState.vue'
-import type { SprinklerConfig, SprinklerDevice, SprinklerLink, SprinklerPlan, SprinklerTaskRecord } from '@/types/environment'
+import type { SprinklerConfig, SprinklerDevice, SprinklerExecutionTask, SprinklerLink, SprinklerPlan, SprinklerTaskRecord } from '@/types/environment'
 
 const siteId = ref(1)
 const devices = ref<SprinklerDevice[]>([])
+const executionTasks = ref<SprinklerExecutionTask[]>([])
 const links = ref<SprinklerLink[]>([])
 const plans = ref<SprinklerPlan[]>([])
 const loading = ref(false)
 const failed = ref(false)
+const taskFailed = ref(false)
 const deviceOptionsLoading = ref(false)
 const deviceOptionsHint = ref('')
 const environmentDevices = ref<Device[]>([])
 const availableSprinklers = ref<SprinklerDevice[]>([])
 const { sites, loadingSites, siteError, loadSites } = useEnvironmentSites()
+const router = useRouter()
 
 const config = ref<SprinklerConfig>({
   deviceId: 0, autoEnabled: true, controlMetric: 'PM25', startThreshold: 75, stopThreshold: 50, stopDelaySeconds: 600,
@@ -39,6 +43,31 @@ function taskAction(task: SprinklerTaskRecord) {
 
 function taskTime(task: SprinklerTaskRecord) {
   return task.executedAt || task.createdAt || '--'
+}
+
+const executionTaskLabels: Record<SprinklerExecutionTask['taskType'], string> = {
+  MANUAL_START: '手动启动', MANUAL_STOP: '手动停止', AUTO_START: '自动启动',
+  AUTO_STOP_DELAY: '恢复后延时停止', SCHEDULE_START: '定时启动', SCHEDULE_STOP: '定时停止',
+}
+
+function executionDeviceName(deviceId: number) {
+  return devices.value.find(device => device.deviceId === deviceId)?.deviceName || `喷淋设备 ${deviceId}`
+}
+
+function executionTime(task: SprinklerExecutionTask) {
+  return task.executedAt || task.scheduledAt || '--'
+}
+
+function executionStatus(task: SprinklerExecutionTask) {
+  return task.status === 'EXECUTED' ? '已执行' : '等待执行'
+}
+
+function executionTaskLabel(task: SprinklerExecutionTask) {
+  return executionTaskLabels[task.taskType]
+}
+
+function viewAlarm(alarmId: number) {
+  router.push({ path: '/environment/alerts', query: { alarmId: String(alarmId) } })
 }
 
 function resetRelationForms() {
@@ -85,10 +114,12 @@ async function loadDeviceOptions() {
 async function load() {
   loading.value = true
   failed.value = false
+  taskFailed.value = false
   const result = await Promise.allSettled([
     environmentApi.sprinklers(siteId.value),
     environmentApi.sprinklerLinks(siteId.value),
     environmentApi.sprinklerPlans(siteId.value),
+    environmentApi.sprinklerTasks(siteId.value),
   ])
   if (result[0].status === 'fulfilled') devices.value = result[0].value
   else { devices.value = []; failed.value = true }
@@ -97,6 +128,8 @@ async function load() {
   }
   links.value = result[1].status === 'fulfilled' ? result[1].value : []
   plans.value = result[2].status === 'fulfilled' ? result[2].value : []
+  executionTasks.value = result[3].status === 'fulfilled' ? result[3].value : []
+  taskFailed.value = result[3].status === 'rejected'
   await loadDeviceOptions()
   loading.value = false
 }
@@ -223,6 +256,19 @@ onMounted(initialize)
       <EmptyState v-else-if="!loading" :error="failed" :title="failed ? '喷淋设备加载失败' : '暂无喷淋设备'" />
     </section>
 
+    <section class="card table-card execution-card">
+      <div class="table-actions execution-heading"><div><strong>自动喷淋执行记录</strong><span class="muted">展示手动、自动与定时策略的执行情况</span></div><el-button plain :loading="loading" @click="load">刷新记录</el-button></div>
+      <el-table v-if="executionTasks.length" class="execution-table" :data="executionTasks" stripe max-height="360">
+        <el-table-column label="执行时间" min-width="190"><template #default="scope"><div :class="{ 'scheduled-time': scope.row.taskType === 'AUTO_STOP_DELAY' && !scope.row.executedAt }">{{ executionTime(scope.row) }}<small v-if="scope.row.taskType === 'AUTO_STOP_DELAY' && !scope.row.executedAt">预计执行时间</small></div></template></el-table-column>
+        <el-table-column label="设备名称" min-width="180"><template #default="scope">{{ executionDeviceName(scope.row.deviceId) }}</template></el-table-column>
+        <el-table-column label="动作" min-width="150"><template #default="scope">{{ executionTaskLabel(scope.row) }}</template></el-table-column>
+        <el-table-column prop="reason" label="来源 / 原因" min-width="220" show-overflow-tooltip><template #default="scope">{{ scope.row.reason || '--' }}</template></el-table-column>
+        <el-table-column label="状态" width="110"><template #default="scope"><el-tag :type="scope.row.status === 'EXECUTED' ? 'success' : 'warning'" effect="light">{{ executionStatus(scope.row) }}</el-tag></template></el-table-column>
+        <el-table-column label="关联报警" width="120"><template #default="scope"><el-button v-if="scope.row.alarmId" link type="primary" @click="viewAlarm(scope.row.alarmId)">报警 #{{ scope.row.alarmId }}</el-button><span v-else>--</span></template></el-table-column>
+      </el-table>
+      <EmptyState v-else-if="!loading" :error="taskFailed" :title="taskFailed ? '喷淋执行记录加载失败' : '暂无喷淋执行记录'" description="设备产生手动、自动或定时执行任务后，将在此展示记录。" />
+    </section>
+
     <section class="grid">
       <section class="card form-card">
         <h3>自动控制配置</h3>
@@ -271,5 +317,6 @@ onMounted(initialize)
 .status-cell { display: flex; align-items: center; gap: 8px; min-height: 28px; }.manual-off-hint { color: var(--el-color-primary); font-size: 12px; white-space: nowrap; }.auto-state { color: var(--el-color-success); font-weight: 500; }.auto-state.is-paused { color: var(--el-color-primary); }
 .sprinkler-detail { padding: 8px 24px; }.sprinkler-detail h4 { margin: 16px 0 8px; }
 .control-actions { display: inline-flex; align-items: center; gap: 16px; white-space: nowrap; }.control-actions .el-button + .el-button { margin-left: 0; }
+.execution-card { margin-top: 16px; }.execution-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }.execution-table :deep(.el-table__header-wrapper th.el-table__cell) { background: #f7f9fc; }.scheduled-time { color: var(--el-color-warning); font-weight: 600; }.scheduled-time small { display: block; margin-top: 3px; font-size: 12px; font-weight: 400; }
 @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
 </style>

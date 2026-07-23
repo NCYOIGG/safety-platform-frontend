@@ -1,7 +1,7 @@
 import axios from 'axios'
 import request, { tokenStorage } from './request'
 import type { ApiResponse } from '@/types/api'
-import type { AlarmLevel, AlarmStatus, EnvironmentAlarm, EnvironmentDailyReport, EnvironmentDateQuery, EnvironmentHardwareMaterial, EnvironmentMeasurement, EnvironmentMetricCode, EnvironmentNotification, EnvironmentRule, EnvironmentRulePayload, EnvironmentSimulationResult, EnvironmentStatistic, EnvironmentStatisticsQuery, EnvironmentTrend, EnvironmentWeather, RealtimeEnvironment, SprinklerConfig, SprinklerDevice, SprinklerLink, SprinklerLinkPayload, SprinklerPlan, SprinklerPlanPayload, SprinklerTaskRecord, TrendGranularity } from '@/types/environment'
+import type { AlarmLevel, AlarmStatus, EnvironmentAlarm, EnvironmentDashboard, EnvironmentDailyReport, EnvironmentDateQuery, EnvironmentHardwareMaterial, EnvironmentMeasurement, EnvironmentMetricCode, EnvironmentNotification, EnvironmentRule, EnvironmentRulePayload, EnvironmentSimulationResult, EnvironmentStatistic, EnvironmentStatisticsQuery, EnvironmentTrend, EnvironmentWeather, RealtimeEnvironment, SprinklerConfig, SprinklerDevice, SprinklerExecutionTask, SprinklerLink, SprinklerLinkPayload, SprinklerPlan, SprinklerPlanPayload, SprinklerTaskRecord, TrendGranularity } from '@/types/environment'
 
 const base = '/api/resources/environment'
 
@@ -9,6 +9,7 @@ export const environmentApi = {
   realtime: (siteId: number) => request.get<never, RealtimeEnvironment>(`${base}/realtime`, { params: { siteId } }),
   measurements: (params: EnvironmentDateQuery) => request.get<never, EnvironmentMeasurement[]>(`${base}/measurements`, { params }),
   trends: (params: EnvironmentDateQuery & { metricCode: EnvironmentMetricCode; granularity: TrendGranularity }) => request.get<never, EnvironmentTrend>(`${base}/trends`, { params }),
+  dashboard: (params: EnvironmentDateQuery) => request.get<never, EnvironmentDashboard>(`${base}/dashboard`, { params }),
   hardwareMaterials: () => request.get<never, EnvironmentHardwareMaterial[]>(`${base}/hardware-materials`),
   simulate: (siteId: number) => request.post<never, EnvironmentSimulationResult>(`${base}/simulation/run`, { siteId }),
   rules: (siteId: number) => request.get<never, EnvironmentRule[]>(`${base}/rules`, { params: { siteId } }),
@@ -26,6 +27,7 @@ export const environmentApi = {
   startSprinkler: (deviceId: number) => request.post(`${base}/sprinklers/${deviceId}/start`),
   stopSprinkler: (deviceId: number) => request.post(`${base}/sprinklers/${deviceId}/stop`),
   releaseSprinklerManual: (deviceId: number) => request.post(`${base}/sprinklers/${deviceId}/release-manual`),
+  sprinklerTasks: (siteId: number) => request.get<never, SprinklerExecutionTask[]>(`${base}/sprinklers/tasks`, { params: { siteId } }),
   sprinklerLinks: (siteId: number) => request.get<never, SprinklerLink[]>(`${base}/sprinklers/links`, { params: { siteId } }),
   createSprinklerLink: (data: SprinklerLinkPayload) => request.post<never, SprinklerLink>(`${base}/sprinklers/links`, {
     monitorDeviceId: data.environmentDeviceId,
