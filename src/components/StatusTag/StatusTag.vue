@@ -28,6 +28,7 @@ const statusMap: Record<string, [string, string]> = {
   ERROR: ['danger', '运行异常'],
   AUTO_ON: ['success', '自动喷淋'],
   MANUAL_ON: ['warning', '人工控制'],
+  MANUAL_OFF: ['primary', '手动关闭'],
   STOP_PENDING: ['warning', '延时停止'],
   NORMAL: ['success', '正常'],
   VALID: ['success', '有效'],

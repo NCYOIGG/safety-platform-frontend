@@ -2,7 +2,7 @@ export type EnvironmentMetricCode = 'PM25' | 'PM10' | 'NOISE' | 'TEMPERATURE' | 
 export type TrendGranularity = 'HOUR' | 'DAY'
 export type AlarmLevel = 'WARNING' | 'SERIOUS' | 'CRITICAL'
 export type AlarmStatus = 'OPEN' | 'RECOVERED' | 'CLOSED'
-export type SprinklerStatus = 'OFF' | 'AUTO_ON' | 'MANUAL_ON' | 'STOP_PENDING'
+export type SprinklerStatus = 'OFF' | 'AUTO_ON' | 'MANUAL_ON' | 'MANUAL_OFF' | 'STOP_PENDING'
 
 export interface EnvironmentMeasurement {
   id: number
@@ -28,7 +28,19 @@ export type EnvironmentRulePayload = Omit<EnvironmentRule, 'id'>
 export interface AlarmEvent { id: number; eventType: string; level: AlarmLevel; metricValue: number; message: string; occurredAt: string }
 export interface EnvironmentAlarm { id: number; siteId: number; metricCode: EnvironmentMetricCode; level: AlarmLevel; status: AlarmStatus; peakValue: number; mergeCount: number; firstTriggeredAt: string; lastTriggeredAt: string; recoveredAt?: string; acknowledgedAt?: string; acknowledgedBy?: number; closedAt?: string; closedBy?: number; events: AlarmEvent[] }
 
-export interface SprinklerDevice { deviceId: number; deviceName?: string; siteId: number; status: SprinklerStatus; autoEnabled: boolean; updatedAt?: string }
+export interface SprinklerTaskRecord {
+  id?: number
+  deviceId?: number
+  commandType?: string
+  action?: string
+  status?: SprinklerStatus | string
+  executedAt?: string
+  createdAt?: string
+  message?: string
+  [key: string]: unknown
+}
+
+export interface SprinklerDevice { deviceId: number; deviceName?: string; siteId: number; status: SprinklerStatus; autoEnabled: boolean; updatedAt?: string; tasks?: SprinklerTaskRecord[] }
 export interface SprinklerConfig { deviceId: number; autoEnabled: boolean; controlMetric: EnvironmentMetricCode; startThreshold: number; stopThreshold: number; stopDelaySeconds: number }
 export interface SprinklerLink { id?: number; siteId?: number; monitorDeviceId: number; sprinklerDeviceId: number; enabled: boolean }
 export interface SprinklerPlan { id?: number; siteId?: number; deviceId: number; commandType: 'START' | 'STOP'; executeTime: string; enabled: boolean; lastExecutedAt?: string }

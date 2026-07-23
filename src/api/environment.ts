@@ -1,7 +1,7 @@
 import axios from 'axios'
 import request, { tokenStorage } from './request'
 import type { ApiResponse } from '@/types/api'
-import type { AlarmLevel, AlarmStatus, EnvironmentAlarm, EnvironmentDailyReport, EnvironmentDateQuery, EnvironmentHardwareMaterial, EnvironmentMeasurement, EnvironmentMetricCode, EnvironmentNotification, EnvironmentRule, EnvironmentRulePayload, EnvironmentSimulationResult, EnvironmentStatistic, EnvironmentStatisticsQuery, EnvironmentTrend, EnvironmentWeather, RealtimeEnvironment, SprinklerConfig, SprinklerDevice, SprinklerLink, SprinklerLinkPayload, SprinklerPlan, SprinklerPlanPayload, TrendGranularity } from '@/types/environment'
+import type { AlarmLevel, AlarmStatus, EnvironmentAlarm, EnvironmentDailyReport, EnvironmentDateQuery, EnvironmentHardwareMaterial, EnvironmentMeasurement, EnvironmentMetricCode, EnvironmentNotification, EnvironmentRule, EnvironmentRulePayload, EnvironmentSimulationResult, EnvironmentStatistic, EnvironmentStatisticsQuery, EnvironmentTrend, EnvironmentWeather, RealtimeEnvironment, SprinklerConfig, SprinklerDevice, SprinklerLink, SprinklerLinkPayload, SprinklerPlan, SprinklerPlanPayload, SprinklerTaskRecord, TrendGranularity } from '@/types/environment'
 
 const base = '/api/resources/environment'
 
@@ -19,8 +19,8 @@ export const environmentApi = {
   acknowledgeAlarm: (id: number) => request.post<never, EnvironmentAlarm>(`${base}/alarms/${id}/acknowledgement`),
   closeAlarm: (id: number) => request.post<never, EnvironmentAlarm>(`${base}/alarms/${id}/close`),
   sprinklers: async (siteId: number) => {
-    const views = await request.get<never, Array<{ config: { deviceId: number; deviceName?: string; siteId: number; status: SprinklerDevice['status']; autoEnabled: boolean }; tasks: unknown[] }>>(`${base}/sprinklers`, { params: { siteId } })
-    return views.map(view => ({ deviceId: view.config.deviceId, siteId: view.config.siteId, status: view.config.status, autoEnabled: view.config.autoEnabled, deviceName: view.config.deviceName || `喷淋设备 ${view.config.deviceId}` }))
+    const views = await request.get<never, Array<{ config: { deviceId: number; deviceName?: string; siteId: number; status: SprinklerDevice['status']; autoEnabled: boolean }; tasks: SprinklerTaskRecord[] }>>(`${base}/sprinklers`, { params: { siteId } })
+    return views.map(view => ({ deviceId: view.config.deviceId, siteId: view.config.siteId, status: view.config.status, autoEnabled: view.config.autoEnabled, deviceName: view.config.deviceName || `喷淋设备 ${view.config.deviceId}`, tasks: view.tasks || [] }))
   },
   updateSprinklerConfig: (data: SprinklerConfig) => request.put<never, SprinklerConfig>(`${base}/sprinklers/config`, data),
   startSprinkler: (deviceId: number) => request.post(`${base}/sprinklers/${deviceId}/start`),

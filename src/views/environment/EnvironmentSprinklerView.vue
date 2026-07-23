@@ -8,7 +8,7 @@ import { useEnvironmentSites } from '@/composables/useEnvironmentSites'
 import PageHeader from '@/components/PageHeader/PageHeader.vue'
 import StatusTag from '@/components/StatusTag/StatusTag.vue'
 import EmptyState from '@/components/environment/EmptyState.vue'
-import type { SprinklerConfig, SprinklerDevice, SprinklerLink, SprinklerPlan } from '@/types/environment'
+import type { SprinklerConfig, SprinklerDevice, SprinklerLink, SprinklerPlan, SprinklerTaskRecord } from '@/types/environment'
 
 const siteId = ref(1)
 const devices = ref<SprinklerDevice[]>([])
@@ -27,6 +27,19 @@ const config = ref<SprinklerConfig>({
 })
 const link = ref({ environmentDeviceId: undefined as number | undefined, sprinklerDeviceId: undefined as number | undefined, enabled: true })
 const plan = ref({ sprinklerDeviceId: undefined as number | undefined, action: 'START' as 'START' | 'STOP', scheduleTime: '08:00:00', enabled: true })
+
+function isManualStatus(status: SprinklerDevice['status']) {
+  return status === 'MANUAL_ON' || status === 'MANUAL_OFF'
+}
+
+function taskAction(task: SprinklerTaskRecord) {
+  const action = task.commandType || task.action
+  return action === 'START' ? '启动喷淋' : action === 'STOP' ? '停止喷淋' : action || '--'
+}
+
+function taskTime(task: SprinklerTaskRecord) {
+  return task.executedAt || task.createdAt || '--'
+}
 
 function resetRelationForms() {
   link.value = { environmentDeviceId: undefined, sprinklerDeviceId: undefined, enabled: true }
@@ -59,7 +72,7 @@ async function loadDeviceOptions() {
       ? enabledDevices
         .filter(device => device.deviceTypeId === sprinklerTypeId)
         .map(device => sprinklerConfigs.get(device.id))
-        .filter((device): device is SprinklerDevice => Boolean(device && device.autoEnabled))
+        .filter((device): device is SprinklerDevice => Boolean(device && device.autoEnabled && device.status !== 'MANUAL_OFF'))
       : []
     setDeviceOptionsHint()
   } catch {
@@ -95,7 +108,7 @@ async function control(device: SprinklerDevice, action: 'start' | 'stop' | 'rele
   else if (action === 'stop') await environmentApi.stopSprinkler(device.deviceId)
   else await environmentApi.releaseSprinklerManual(device.deviceId)
   ElMessage.success('控制指令已提交')
-  load()
+  await load()
 }
 
 async function save() {
@@ -175,13 +188,37 @@ onMounted(initialize)
     </section>
 
     <section class="card table-card">
-      <div class="table-actions"><strong>喷淋设备状态</strong></div>
-      <el-table v-if="devices.length" :data="devices">
-        <el-table-column prop="deviceId" label="设备编号" />
-        <el-table-column prop="deviceName" label="设备名称" />
-        <el-table-column label="运行状态"><template #default="scope"><StatusTag :status="scope.row.status" /></template></el-table-column>
-        <el-table-column label="自动状态"><template #default="scope">{{ scope.row.autoEnabled ? '已启用' : '已停用' }}</template></el-table-column>
-        <el-table-column label="控制"><template #default="scope"><el-button link type="primary" @click="control(scope.row, 'start')">启动</el-button><el-button link type="danger" @click="control(scope.row, 'stop')">停止</el-button><el-button link @click="control(scope.row, 'release')">释放控制</el-button></template></el-table-column>
+      <div class="table-actions sprinkler-table-heading">
+        <div><strong>喷淋设备状态</strong><span>实时查看设备运行状态与人工接管情况</span></div>
+        <el-tag type="info" effect="plain">共 {{ devices.length }} 台设备</el-tag>
+      </div>
+      <el-table v-if="devices.length" class="sprinkler-table" :data="devices">
+        <el-table-column type="expand" width="52">
+          <template #default="scope">
+            <section class="sprinkler-detail">
+              <el-alert v-if="scope.row.status === 'MANUAL_OFF'" type="info" :closable="false" show-icon title="人工接管中，自动策略已暂停" />
+              <el-descriptions :column="3" border>
+                <el-descriptions-item label="设备状态"><StatusTag :status="scope.row.status" /></el-descriptions-item>
+                <el-descriptions-item label="自动策略"><span>{{ scope.row.status === 'MANUAL_OFF' ? '已暂停（需解除手动控制）' : scope.row.autoEnabled ? '已启用' : '已停用' }}</span></el-descriptions-item>
+                <el-descriptions-item label="更新时间">{{ scope.row.updatedAt || '--' }}</el-descriptions-item>
+              </el-descriptions>
+              <h4>任务记录</h4>
+              <el-table v-if="scope.row.tasks?.length" :data="scope.row.tasks" size="small">
+                <el-table-column prop="id" label="任务编号" min-width="100" />
+                <el-table-column label="任务动作" min-width="120"><template #default="taskScope">{{ taskAction(taskScope.row) }}</template></el-table-column>
+                <el-table-column label="执行状态" min-width="120"><template #default="taskScope"><StatusTag v-if="taskScope.row.status" :status="taskScope.row.status" /><span v-else>--</span></template></el-table-column>
+                <el-table-column label="执行时间" min-width="180"><template #default="taskScope">{{ taskTime(taskScope.row) }}</template></el-table-column>
+                <el-table-column prop="message" label="说明" min-width="180" />
+              </el-table>
+              <el-empty v-else description="暂无任务记录" :image-size="56" />
+            </section>
+          </template>
+        </el-table-column>
+        <el-table-column prop="deviceId" label="设备编号" width="150" />
+        <el-table-column prop="deviceName" label="设备名称" min-width="280" />
+        <el-table-column label="运行状态" min-width="280"><template #default="scope"><div class="status-cell"><StatusTag :status="scope.row.status" /><span v-if="scope.row.status === 'MANUAL_OFF'" class="manual-off-hint">人工接管中，自动策略已暂停</span></div></template></el-table-column>
+        <el-table-column label="自动状态" width="170"><template #default="scope"><span :class="['auto-state', { 'is-paused': scope.row.status === 'MANUAL_OFF' }]">{{ scope.row.status === 'MANUAL_OFF' ? '策略已暂停' : scope.row.autoEnabled ? '已启用' : '已停用' }}</span></template></el-table-column>
+        <el-table-column label="控制" min-width="280" fixed="right"><template #default="scope"><div class="control-actions"><el-button link type="primary" @click="control(scope.row, 'start')">启动</el-button><el-button link type="danger" @click="control(scope.row, 'stop')">停止</el-button><el-button v-if="isManualStatus(scope.row.status)" link @click="control(scope.row, 'release')">解除手动控制</el-button></div></template></el-table-column>
       </el-table>
       <EmptyState v-else-if="!loading" :error="failed" :title="failed ? '喷淋设备加载失败' : '暂无喷淋设备'" />
     </section>
@@ -228,5 +265,11 @@ onMounted(initialize)
 .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .form-card { padding: 20px; }.form-card h3 { margin-top: 0; }
 .el-select { width: 210px; }.device-options-hint { margin: 0 0 16px; }.site-error { margin-top: 4px; }
+.sprinkler-table-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 12px; padding: 2px 2px 10px; }
+.sprinkler-table-heading strong { display: block; color: var(--color-text-primary); font-size: 18px; line-height: 1.5; }.sprinkler-table-heading span { display: block; margin-top: 3px; color: var(--color-text-secondary); font-size: 13px; }
+.sprinkler-table :deep(.el-table__header-wrapper th.el-table__cell) { height: 52px; background: #f7f9fc; color: #667085; font-weight: 600; }.sprinkler-table :deep(.el-table__body-wrapper td.el-table__cell) { padding: 15px 0; }.sprinkler-table :deep(.el-table__row:hover > td.el-table__cell) { background: #f8fbff; }
+.status-cell { display: flex; align-items: center; gap: 8px; min-height: 28px; }.manual-off-hint { color: var(--el-color-primary); font-size: 12px; white-space: nowrap; }.auto-state { color: var(--el-color-success); font-weight: 500; }.auto-state.is-paused { color: var(--el-color-primary); }
+.sprinkler-detail { padding: 8px 24px; }.sprinkler-detail h4 { margin: 16px 0 8px; }
+.control-actions { display: inline-flex; align-items: center; gap: 16px; white-space: nowrap; }.control-actions .el-button + .el-button { margin-left: 0; }
 @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
 </style>
